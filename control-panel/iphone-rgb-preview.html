@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Free camera preview</title>
+<style>
+  :root {
+    color-scheme: light;
+    font: 16px/1.5 system-ui, sans-serif;
+    color: #1f2c35;
+    background: #f4f4f0;
+    --paper: #fff;
+    --line: #dbe1dd;
+    --muted: #50616c;
+    --accent: #176b5e;
+    --ok: #145f4a;
+    --warn: #824422;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; }
+  main { max-width: 76rem; margin: auto; padding: clamp(1rem, 4vw, 3rem); }
+  h1, h2, p, figure, dl, dd { margin: 0; }
+  h1 { font-size: clamp(2.15rem, 5vw, 3.25rem); letter-spacing: -.055em; line-height: 1.05; }
+  h2 { font-size: 1.2rem; letter-spacing: -.025em; }
+  header { max-width: 48rem; margin-bottom: 1.55rem; }
+  header p { margin-top: .7rem; color: var(--muted); }
+  header a { display: inline-block; margin-top: .6rem; color: var(--accent); font-weight: 650; text-underline-offset: .18em; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 1rem; }
+  .card { background: var(--paper); border: 1px solid var(--line); border-radius: 1rem; padding: clamp(.85rem, 2vw, 1.4rem); min-width: 0; }
+  .controls { display: flex; gap: .65rem 1rem; align-items: end; flex-wrap: wrap; }
+  label { display: grid; gap: .25rem; flex: 1 1 12rem; font-size: .86rem; font-weight: 650; min-width: 0; }
+  button, select { min-height: 2.65rem; font: inherit; border-radius: .55rem; }
+  button {
+    padding: .5rem .85rem; border: 1px solid var(--accent); background: var(--accent);
+    color: #fff; font-weight: 650; cursor: pointer;
+  }
+  button.quiet { background: #fff; color: var(--accent); }
+  button:disabled { opacity: .55; cursor: default; }
+  select { padding: .45rem .55rem; min-width: 0; width: 100%; background: #fff; color: inherit; border: 1px solid #cdd6d0; }
+  :focus-visible { outline: 3px solid #156ea1; outline-offset: 3px; }
+  .status, figcaption, .muted { color: var(--muted); font-size: .875rem; }
+  .status { margin-top: .6rem; }
+  .preview {
+    position: relative; display: grid; place-items: center; overflow: hidden; margin-top: .85rem;
+    aspect-ratio: 4 / 3; background: #15272f; color: #deebe7; border-radius: .7rem;
+  }
+  .preview img { display: block; width: 100%; height: 100%; object-fit: contain; }
+  .preview p { max-width: 36ch; text-align: center; padding: 1rem; }
+  .preview video { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; pointer-events: none; }
+  figcaption { margin-top: .65rem; }
+  .summary { background: #f0f6f3; border-radius: .55rem; padding: .65rem .75rem; margin: .65rem 0 .35rem; }
+  .summary p:first-child { font-weight: 650; }
+  dl > div { display: grid; grid-template-columns: 1fr auto; gap: .5rem; padding: .56rem .2rem; border-bottom: 1px solid var(--line); }
+  dt { font-size: .9rem; font-weight: 650; }
+  dd { color: var(--muted); font-size: .85rem; }
+  [data-tone="good"] { color: var(--ok); }
+  [data-tone="warning"] { color: var(--warn); }
+  @media (max-width: 52rem) { .layout { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Free camera preview</h1>
+    <p>Check how Apple Vision follows your fingers through a curl and which AprilTags the camera can see. This view shows 2D tracking. Use the TrueDepth check for distances in millimetres.</p>
+    <a href="/">TrueDepth coil check</a>
+  </header>
+
+  <div class="layout">
+    <section class="card" aria-label="Camera preview">
+      <div class="controls">
+        <label>Camera
+          <select id="camera-select"><option value="">Default camera</option></select>
+        </label>
+        <button id="preview-toggle" type="button">Start preview</button>
+      </div>
+      <p id="camera-state" class="status" role="status">Preview is off.</p>
+      <figure>
+        <div class="preview">
+          <video id="source" muted playsinline aria-hidden="true"></video>
+          <p id="placeholder">Start the preview, then hold the glove and PREMO tag in view.</p>
+          <img id="preview" alt="Live view with outlined AprilTags and hand landmarks" hidden>
+        </div>
+        <figcaption>Choose the built-in webcam or your iPhone. Camera names may appear after you allow camera access. For Continuity Camera, mount the iPhone near the Mac with its rear camera facing the glove, then lock the phone.</figcaption>
+      </figure>
+    </section>
+
+    <section class="card" aria-labelledby="visibility-title">
+      <h2 id="visibility-title">What the camera sees</h2>
+      <div class="summary" role="status">
+        <p id="vision-summary">Waiting for preview</p>
+        <p id="tag-summary" class="muted"></p>
+      </div>
+      <dl aria-label="Visible AprilTags">
+        <div><dt>PREMO · ID 0</dt><dd data-tag="0">—</dd></div>
+        <div><dt>Thumb · J1</dt><dd data-tag="1">—</dd></div>
+        <div><dt>Index · J2</dt><dd data-tag="2">—</dd></div>
+        <div><dt>Middle · J3</dt><dd data-tag="3">—</dd></div>
+        <div><dt>Ring · J4</dt><dd data-tag="4">—</dd></div>
+        <div><dt>Pinky · J5</dt><dd data-tag="5">—</dd></div>
+      </dl>
+    </section>
+  </div>
+</main>
+
+<script>
+  const $ = id => document.getElementById(id);
+  const select = $('camera-select');
+  const toggle = $('preview-toggle');
+  const video = $('source');
+  const image = $('preview');
+  const canvas = document.createElement('canvas');
+  const context = canvas.getContext('2d', {alpha: false});
+  const tags = [...document.querySelectorAll('[data-tag]')];
+  const devices = navigator.mediaDevices;
+  const maxFrameSide = 960;
+  let active = null;
+  let currentOptions = '';
+
+  function setText(node, text, tone = '') {
+    if (node.textContent !== text) node.textContent = text;
+    if (node.dataset.tone !== tone) node.dataset.tone = tone;
+  }
+
+  async function refreshCameras(usedCamera) {
+    if (!devices?.enumerateDevices) return;
+    try {
+      const cameras = (await devices.enumerateDevices()).filter(device => device.kind === 'videoinput');
+      const options = cameras.filter(device => device.deviceId).map((device, index) => [
+        device.deviceId,
+        device.label || 'Camera ' + (index + 1)
+      ]);
+      const selected = select.value || usedCamera || '';
+      const snapshot = JSON.stringify(options);
+      if (currentOptions !== snapshot) {
+        currentOptions = snapshot;
+        select.replaceChildren(new Option('Default camera', ''), ...options.map(([id, label]) => new Option(label, id)));
+      }
+      select.value = options.some(([id]) => id === selected) ? selected : '';
+    } catch {
+      // The browser can still open its default camera.
+    }
+  }
+
+  function showFrame(data) {
+    const path = data?.preview;
+    const present = typeof path === 'string' && /^data:image\/jpeg;base64,/.test(path);
+    image.hidden = !present;
+    $('placeholder').hidden = present;
+    if (present) {
+      image.src = path;
+      setText($('vision-summary'), data.fingertips + ' of 5 fingertips tracked', data.fingertips === 5 ? 'good' : '');
+      const visible = new Set(Array.isArray(data.tags) ? data.tags.map(Number) : []);
+      let total = 0;
+      for (const item of tags) {
+        const found = visible.has(Number(item.dataset.tag));
+        if (found) total++;
+        setText(item, found ? 'Visible' : 'Out of view', found ? 'good' : '');
+      }
+      setText($('tag-summary'), total + ' of 6 tags visible', total === 6 ? 'good' : '');
+    } else {
+      image.removeAttribute('src');
+      setText($('vision-summary'), 'Waiting for preview');
+      setText($('tag-summary'), '');
+      for (const item of tags) setText(item, '—');
+      setText($('placeholder'), active ? 'Waiting for a camera frame.' : 'Start the preview, then hold the glove and PREMO tag in view.');
+    }
+  }
+
+  function stopTracks(stream) {
+    stream?.getTracks().forEach(track => track.stop());
+  }
+
+  function stop(message = 'Preview is off.', tone = '') {
+    const session = active;
+    active = null;
+    if (session) {
+      session.controller.abort();
+      clearTimeout(session.timer);
+      stopTracks(session.stream);
+    }
+    video.srcObject = null;
+    toggle.textContent = 'Start preview';
+    toggle.classList.remove('quiet');
+    setText($('camera-state'), message, tone);
+    showFrame(null);
+  }
+
+  async function frame(session) {
+    if (active !== session) return;
+    try {
+      if (video.readyState >= 2 && video.videoWidth && video.videoHeight) {
+        const scale = Math.min(1, maxFrameSide / Math.max(video.videoWidth, video.videoHeight));
+        const width = Math.max(1, Math.round(video.videoWidth * scale));
+        const height = Math.max(1, Math.round(video.videoHeight * scale));
+        if (canvas.width !== width || canvas.height !== height) {
+          canvas.width = width;
+          canvas.height = height;
+        }
+        context.drawImage(video, 0, 0, width, height);
+        const jpeg = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', .72));
+        if (active !== session) return;
+        if (!jpeg) throw new Error('Could not read the camera frame.');
+        const response = await fetch('/rgb-frame', {
+          method: 'POST',
+          headers: {'Content-Type': 'image/jpeg'},
+          body: jpeg,
+          signal: session.controller.signal
+        });
+        const data = await response.json();
+        if (!response.ok || data.ok !== true) throw new Error(data.message || 'Could not analyse this frame.');
+        if (active !== session) return;
+        showFrame(data);
+        setText($('camera-state'), 'Preview is live.', 'good');
+      }
+    } catch (error) {
+      if (active !== session) return;
+      showFrame(null);
+      setText($('camera-state'), error.message === 'Failed to fetch' ? 'Camera is on. The local test is reconnecting.' : error.message, 'warning');
+    }
+    if (active === session) session.timer = setTimeout(() => frame(session), 250);
+  }
+
+  function explainError(error) {
+    switch (error.name) {
+      case 'NotAllowedError': return 'Allow camera access in your browser, then start the preview again.';
+      case 'NotFoundError':
+      case 'OverconstrainedError': return 'Camera unavailable. Choose another camera or check Continuity Camera.';
+      case 'NotReadableError': return 'The camera is busy or unavailable. Close other camera apps and try again.';
+      default: return error.message || 'Could not start this camera.';
+    }
+  }
+
+  async function start() {
+    const session = {controller: new AbortController(), stream: null, timer: null};
+    active = session;
+    toggle.textContent = 'Stop preview';
+    toggle.classList.add('quiet');
+    setText($('camera-state'), 'Starting camera.');
+    showFrame(null);
+
+    const chosenCamera = select.value;
+    const videoSettings = {width: {ideal: 1280}, height: {ideal: 960}};
+    if (chosenCamera) videoSettings.deviceId = {exact: chosenCamera};
+    try {
+      const stream = await devices.getUserMedia({video: videoSettings, audio: false});
+      if (active !== session) return stopTracks(stream);
+      session.stream = stream;
+      const track = stream.getVideoTracks()[0];
+      track?.addEventListener('ended', () => {
+        if (active === session) stop('Camera disconnected. Choose a camera and start again.', 'warning');
+      });
+      video.srcObject = stream;
+      await video.play();
+      if (active === session) {
+        refreshCameras(track?.getSettings().deviceId);
+        frame(session);
+      }
+    } catch (error) {
+      if (active === session) stop(explainError(error), 'warning');
+    }
+  }
+
+  toggle.addEventListener('click', () => {
+    if (active) stop();
+    else start();
+  });
+  select.addEventListener('change', () => {
+    if (active) stop('Camera changed. Start the preview to use it.');
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && active) stop();
+  });
+  window.addEventListener('pagehide', () => {
+    if (active) stop();
+  });
+
+  if (devices?.getUserMedia && context) {
+    devices.addEventListener?.('devicechange', () => refreshCameras());
+    refreshCameras();
+  } else {
+    toggle.disabled = true;
+    setText($('camera-state'), 'Camera access is unavailable in this browser. Open the local preview on the Mac.', 'warning');
+  }
+</script>
+</body>
+</html>

@@ -1,0 +1,721 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>iPhone coil check</title>
+  <style>
+    :root { color-scheme: light; --ink:#182e2b; --muted:#496059; --paper:#fff; --back:#f3f6f4; --line:#d5e0da; --accent:#21614d; font:16px/1.5 system-ui,sans-serif; }
+    * { box-sizing:border-box; } [hidden] { display:none!important; }
+    body { background:var(--back); color:var(--ink); margin:0; }
+    main { width:min(1100px,100%); margin:auto; padding:clamp(18px,4vw,42px); }
+    a { color:var(--accent); } nav { margin-bottom:18px; }
+    h1 { font-size:clamp(2rem,5vw,3rem); letter-spacing:-.05em; line-height:1.08; margin:0; }
+    h2 { margin:0; font-size:1.22rem; }
+    p { margin:.45rem 0; }
+    .muted, small { color:var(--muted); }
+    .card { background:var(--paper); border:1px solid var(--line); border-radius:14px; padding:clamp(12px,2.4vw,22px); margin-top:16px; }
+    .row { display:flex; align-items:center; gap:8px 14px; flex-wrap:wrap; }
+    .header-row { justify-content:space-between; align-items:flex-start; gap:12px; }
+    .controls { margin:.8rem 0 .55rem; }
+    button { font:inherit; font-weight:650; padding:.6rem .86rem; min-height:43px; background:var(--accent); color:white; border:1px solid var(--accent); border-radius:7px; cursor:pointer; }
+    button.quiet { background:white; color:var(--accent); border-color:#a5bdb2; }
+    button.small { font-size:.82rem; min-height:34px; padding:.26rem .55rem; white-space:nowrap; }
+    button:disabled { opacity:.52; cursor:default; }
+    :focus-visible { outline:2px solid #147b5e; outline-offset:3px; }
+    fieldset { border:0; margin:0; padding:0; }
+    legend { font-size:.86rem; font-weight:650; margin:0 0 3px; }
+    fieldset label { display:inline-flex; align-items:center; gap:5px; padding:.32rem .55rem; border:1px solid var(--line); border-radius:7px; cursor:pointer; }
+    fieldset label:has(input:checked) { border-color:var(--accent); background:#eaf4ed; }
+    input[type=radio], input[type=checkbox] { accent-color:var(--accent); }
+    output { display:block; min-height:1.45em; font-weight:600; }
+    [data-warning=true] { color:#9a4826; }
+    figure { margin:.8rem 0 0; }
+    .frame { height:clamp(225px,52vh,550px); position:relative; display:grid; place-items:center; background:#172724; color:#e0eee7; overflow:hidden; border-radius:9px; }
+    .frame img, .marks { position:absolute; inset:0; width:100%; height:100%; }
+    .frame img { object-fit:contain; }
+    .frame img.markable { cursor:crosshair; }
+    .marks { pointer-events:none; }
+    .marker { position:absolute; transform:translate(-50%,-50%); width:18px; height:18px; border:2px solid #ffe0a2; border-radius:50%; box-shadow:0 0 0 1px #222b24; }
+    .marker span { position:absolute; left:17px; top:-4px; background:#152a24; color:#fff; padding:1px 4px; border-radius:3px; font-size:11px; white-space:nowrap; }
+    #cursor { border-style:dashed; border-color:#fff; }
+    #placeholder { text-align:center; padding:14px; }
+    figcaption { color:var(--muted); font-size:.88rem; margin-top:8px; }
+    .scroll { overflow:auto; }
+    table { width:100%; border-collapse:collapse; font-size:.94rem; font-variant-numeric:tabular-nums; margin-top:.55rem; }
+    th,td { text-align:left; padding:.55rem .42rem; border-bottom:1px solid var(--line); vertical-align:middle; white-space:nowrap; }
+    thead th { color:var(--muted); font-size:.83rem; }
+    td small, th small { display:block; font-weight:400; }
+    tbody tr:last-child > * { border-bottom:none; }
+    details { margin-top:14px; color:var(--muted); font-size:.9rem; }
+    summary { color:var(--accent); cursor:pointer; }
+    .check { display:inline-flex; align-items:center; gap:5px; cursor:pointer; }
+    .tdk-hint { display:block; margin:.35rem 0 .55rem; }
+  </style>
+</head>
+<body>
+<main>
+  <nav><a href="/pose-accuracy">Record pose accuracy</a> · <a href="/live">Live coil comparison</a> · <a href="http://127.0.0.1:8775/unified">Glove tracker</a></nav>
+  <header>
+    <h1>iPhone coil check</h1>
+    <p class="muted">Freeze one frame of the glove and measure the five fingertips.</p>
+  </header>
+  <section class="card" aria-labelledby="camera-title">
+    <div class="row header-row">
+      <div>
+        <h2 id="camera-title">Camera</h2>
+        <p id="camera-status" class="muted">Looking for the iPhone stream.</p>
+      </div>
+      <fieldset id="side">
+        <legend>Which hand wears the glove?</legend>
+        <label><input type="radio" name="glove-side" value="left">Left</label>
+        <label><input type="radio" name="glove-side" value="right">Right</label>
+      </fieldset>
+    </div>
+    <div class="row controls">
+      <button id="capture" type="button" disabled>Capture in 3 seconds</button>
+      <button id="cancel" class="quiet" type="button" hidden>Cancel</button>
+      <small id="key-hint">Space to capture</small>
+      <label class="check"><input id="include-tdk" type="checkbox" aria-describedby="tdk-hint">Include inductor readings</label>
+    </div>
+    <small id="glove-usb-status" class="tdk-hint" role="status">Checking glove USB…</small>
+    <small id="tdk-hint" class="tdk-hint" hidden>Connect the glove hub and all five TDK receivers. Stop any active glove test before capturing.</small>
+    <output id="status" aria-live="polite">Choose the hand wearing the glove.</output>
+    <figure>
+      <div id="frame" class="frame">
+        <p id="placeholder">Connect the iPhone over USB and tap <strong>Start stream</strong> in Glove Depth.</p>
+        <img id="preview" alt="iPhone view of the glove" draggable="false" hidden>
+        <div id="marks" class="marks" aria-hidden="true"></div>
+      </div>
+      <figcaption id="image-hint">Set the iPhone where it can see the glove and PREMO housing.</figcaption>
+    </figure>
+    <details>
+      <summary>Optional AprilTags</summary>
+      <p><label><input id="tags" type="checkbox">Show AprilTags in live view and the next photo</label></p>
+    </details>
+  </section>
+  <section class="card" id="results" aria-labelledby="results-title" hidden>
+    <div class="row header-row">
+      <h2 id="results-title">Distances in mm</h2>
+      <button id="mark-transmitter" type="button" class="quiet small">Mark PREMO</button>
+    </div>
+    <p class="muted" id="result-note"></p>
+    <p class="muted" id="tdk-status" role="status" hidden></p>
+    <div class="scroll">
+      <table aria-label="Captured distances">
+        <thead>
+          <tr>
+            <th scope="col">Receiver</th>
+            <th scope="col" id="camera-heading">From camera</th>
+            <th scope="col" id="premo-heading">From PREMO</th>
+            <th scope="col" id="tdk-heading" hidden>Inductor</th>
+            <th scope="col" id="difference-heading" hidden>Difference<small>Inductor − iPhone</small></th>
+            <th scope="col" id="tag-heading" hidden>AprilTag</th>
+            <th scope="col">Point</th>
+          </tr>
+        </thead>
+        <tbody id="readings"></tbody>
+      </table>
+    </div>
+    <div id="scale-tools" hidden>
+      <p class="muted" id="scale-description">Use this marked camera capture to set the inductor scale. Compare on a different capture.</p>
+      <button id="save-scale" class="quiet small" type="button" aria-describedby="scale-description">Save scale for next captures</button>
+      <p class="muted" id="scale-status" role="status" hidden></p>
+    </div>
+  </section>
+</main>
+<script type="module">
+const $ = id => document.getElementById(id);
+const sideChoices = [...document.querySelectorAll('input[name="glove-side"]')];
+const sideNames = {left: 'Left', right: 'Right'};
+const receivers = ['Thumb', 'Index', 'Middle', 'Ring', 'Pinky'];
+const sideKey = 'iphone-coil-glove-hand-v1';
+const tdkKey = 'iphone-coil-include-tdk-v1';
+const shutterKey = 'iphone-coil-seen-shutters-v1';
+
+function savedSide() {
+  try {
+    const value = localStorage.getItem(sideKey);
+    return value === 'left' || value === 'right' ? value : null;
+  } catch { return null; }
+}
+
+function restoreTdkOption() {
+  try { $('include-tdk').checked = localStorage.getItem(tdkKey) === 'true'; } catch {}
+}
+
+function seenShutters() {
+  try { return new Map(JSON.parse(sessionStorage.getItem(shutterKey) || '[]')); }
+  catch { return new Map(); }
+}
+
+const state = {
+  side: savedSide(), phase: 'live', latest: null, poll: null, shot: null,
+  photo: null, markPort: null, markPending: false, cursor: null,
+  scalePending: false, scaleSaved: false, scaleFeedback: null,
+  shutters: seenShutters(),
+};
+
+let gloveStatusPoll = null;
+
+function status(text, warning = false) {
+  const output = $('status');
+  if (output.textContent !== text) output.textContent = text;
+  output.dataset.warning = String(warning);
+}
+
+async function post(path, data, signal) {
+  const response = await fetch(path, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(data),
+    signal,
+  });
+  let value;
+  try { value = await response.json(); }
+  catch { throw Error('The local camera did not return a response.'); }
+  if (!response.ok || value?.ok === false) throw Error(value?.message || value?.error || 'The camera request failed.');
+  return value;
+}
+
+const imageReady = image => typeof image === 'string' && /^data:image\/jpeg;base64,/.test(image);
+const marking = () => state.phase === 'frozen' && state.markPort !== null;
+const liveReady = () => state.latest?.state === 'live' && imageReady(state.latest.preview);
+const counting = () => state.phase === 'arming' || state.phase === 'countdown';
+const shooting = () => counting() || state.phase === 'taking';
+const editingPhoto = () => state.markPending || state.scalePending;
+const receiverName = port => port === 0 ? 'PREMO' : receivers[port - 1];
+const mm = value => Number.isFinite(value) ? value.toFixed(1) : '—';
+const positive = value => Number.isFinite(value) && value > 0;
+const hasPhoneShutter = frame => typeof frame?.shutter_origin === 'string' && frame.shutter_origin.length > 0;
+
+function signedMm(value) {
+  if (!Number.isFinite(value)) return '—';
+  const rounded = Number(value.toFixed(1));
+  return (rounded > 0 ? '+' : '') + rounded.toFixed(1);
+}
+
+function imageBounds() {
+  const image = $('preview');
+  const box = image.getBoundingClientRect();
+  const photo = state.phase === 'frozen' ? state.photo : null;
+  const width = image.naturalWidth || photo?.width;
+  const height = image.naturalHeight || photo?.height;
+  if (!(width > 0 && height > 0 && box.width > 0 && box.height > 0)) return null;
+  const scale = Math.min(box.width / width, box.height / height);
+  const visibleWidth = width * scale;
+  const visibleHeight = height * scale;
+  return {
+    left: box.left + (box.width - visibleWidth) / 2,
+    top: box.top + (box.height - visibleHeight) / 2,
+    width: visibleWidth, height: visibleHeight,
+  };
+}
+
+function marker(point, label, bounds, overlay, isCursor = false) {
+  if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return;
+  const item = document.createElement('div');
+  item.className = 'marker';
+  if (isCursor) item.id = 'cursor';
+  const box = overlay.getBoundingClientRect();
+  item.style.left = bounds.left + point.x * bounds.width - box.left + 'px';
+  item.style.top = bounds.top + point.y * bounds.height - box.top + 'px';
+  const name = document.createElement('span');
+  name.textContent = label;
+  item.append(name);
+  overlay.append(item);
+}
+
+function renderMarks() {
+  const overlay = $('marks');
+  overlay.replaceChildren();
+  if (state.phase !== 'frozen' || !state.photo) return;
+  const bounds = imageBounds();
+  if (!bounds) return;
+  marker(state.photo.transmitter, 'PREMO', bounds, overlay);
+  for (const finger of state.photo.fingers) marker(finger.mark, 'J' + finger.port, bounds, overlay);
+  if (marking()) marker(state.cursor, receiverName(state.markPort), bounds, overlay, true);
+}
+
+function canSaveScale() {
+  const photo = state.photo;
+  return state.phase === 'frozen' && !state.scaleSaved && photo?.transmitter
+    && photo.glove?.state === 'captured' && photo.fingers.some(finger =>
+      finger.mark && finger.tdk_mm === null && positive(finger.transmitter_mm) && positive(finger.tdk_native));
+}
+
+function renderControls() {
+  const busy = shooting() || editingPhoto();
+  $('side').disabled = busy;
+  $('tags').disabled = busy;
+  $('include-tdk').disabled = busy;
+  $('tdk-hint').hidden = !$('include-tdk').checked;
+  $('capture').textContent = state.phase === 'frozen' ? 'Retake in 3 seconds' : 'Capture in 3 seconds';
+  $('capture').disabled = busy || !state.side || (state.phase === 'live' && !liveReady());
+  $('cancel').hidden = !counting();
+  $('key-hint').hidden = busy;
+  $('key-hint').textContent = hasPhoneShutter(state.latest) ? 'Space or iPhone volume button to capture' : 'Space to capture';
+  $('mark-transmitter').disabled = state.phase !== 'frozen' || editingPhoto();
+  for (const button of document.querySelectorAll('button[data-mark-port]')) {
+    button.disabled = state.phase !== 'frozen' || editingPhoto();
+  }
+  const eligible = !!canSaveScale();
+  const feedback = state.phase === 'frozen' ? state.scaleFeedback : null;
+  $('scale-tools').hidden = !eligible && !feedback;
+  $('scale-description').hidden = !eligible;
+  $('save-scale').hidden = !eligible;
+  $('save-scale').disabled = !eligible || busy;
+  $('save-scale').textContent = state.scalePending ? 'Saving scale…' : 'Save scale for next captures';
+  const scaleStatus = $('scale-status');
+  scaleStatus.hidden = !feedback;
+  scaleStatus.textContent = feedback?.text || '';
+  scaleStatus.dataset.warning = String(!!feedback?.warning);
+}
+
+function renderCamera() {
+  const photo = state.phase === 'frozen' ? state.photo : null;
+  const source = photo?.preview ?? (liveReady() ? state.latest.preview : '');
+  const image = $('preview');
+  if (source && image.getAttribute('src') !== source) image.setAttribute('src', source);
+  if (!source) image.removeAttribute('src');
+  image.hidden = !source;
+  image.alt = photo ? 'Frozen iPhone frame. Click a visible housing to measure it.' : 'Live iPhone view of the glove';
+  image.classList.toggle('markable', marking());
+  image.tabIndex = marking() ? 0 : -1;
+  $('placeholder').hidden = !!source;
+  if (photo) {
+    $('camera-status').textContent = photo.tracked ? 'Frame frozen · ' + sideNames[photo.hand] + ' glove tracked' : 'Frame frozen · Glove not tracked';
+    $('image-hint').textContent = marking()
+      ? 'Click the centre of the ' + receiverName(state.markPort) + ' housing. You can also use arrow keys and Enter.'
+      : 'Choose a coil to mark another point, or retake the photo.';
+  } else {
+    const tracked = state.latest?.glove_tracked && state.latest.glove_hand === state.side;
+    if (liveReady()) {
+      $('camera-status').textContent = state.side
+        ? (tracked ? sideNames[state.side] + ' glove tracked.' : sideNames[state.side] + ' glove not tracked. Manual points are available after capture.')
+        : 'Camera live. Choose the hand wearing the glove.';
+    } else {
+      $('camera-status').textContent = state.latest?.message || 'Looking for the iPhone stream.';
+    }
+    $('image-hint').textContent = 'Set the iPhone where it can see the glove and PREMO housing.';
+  }
+  renderControls();
+  renderMarks();
+}
+
+function renderResults() {
+  $('results').hidden = !state.photo;
+  const rows = $('readings');
+  rows.replaceChildren();
+  if (!state.photo) return;
+  const glove = state.photo.glove;
+  const compare = !!glove && glove.state !== 'off';
+  const paired = glove?.state === 'captured';
+  $('camera-heading').hidden = compare;
+  $('premo-heading').textContent = compare ? 'iPhone from PREMO' : 'From PREMO';
+  $('tdk-heading').hidden = !compare;
+  $('difference-heading').hidden = !compare;
+  $('tag-heading').hidden = !state.photo.tags_enabled;
+  const gloveStatus = $('tdk-status');
+  gloveStatus.hidden = !compare;
+  gloveStatus.dataset.warning = String(compare && !paired);
+  if (compare) {
+    const timing = paired && Number.isFinite(glove.skew_ms) && glove.skew_ms >= 0
+      ? ' Camera and glove readings share a capture window of up to ' + Math.ceil(glove.skew_ms) + ' ms.' : '';
+    gloveStatus.textContent = glove.message + timing;
+  }
+  const frozen = state.phase === 'frozen';
+  const sourceHint = state.photo.transmitter ? '' : ' Mark PREMO to measure distances from it.';
+  const method = compare ? 'The iPhone estimates distance between visible surfaces, from PREMO to the fingertip or marked receiver housing.'
+    : 'Vision estimates visible fingertips. You can mark individual coil housings.';
+  $('result-note').textContent = frozen ? method + sourceHint : 'Previous photo. These values stay on screen until the next capture succeeds.';
+  for (const reading of state.photo.fingers) {
+    const row = document.createElement('tr');
+    const label = document.createElement('th');
+    label.scope = 'row';
+    label.textContent = reading.name;
+    const detail = document.createElement('small');
+    detail.textContent = reading.mark ? 'Marked coil' : Number.isFinite(reading.camera_mm) ? 'Vision fingertip' : 'No visible fingertip';
+    label.append(detail);
+    if (compare && Number.isFinite(reading.camera_mm)) {
+      const cameraDistance = document.createElement('small');
+      cameraDistance.textContent = mm(reading.camera_mm) + ' mm from camera';
+      label.append(cameraDistance);
+    }
+    row.append(label);
+    const cameraDistance = document.createElement('td');
+    cameraDistance.textContent = mm(reading.camera_mm);
+    cameraDistance.hidden = compare;
+    const premoDistance = document.createElement('td');
+    premoDistance.textContent = mm(reading.transmitter_mm);
+    row.append(cameraDistance, premoDistance);
+    if (compare) {
+      const inductor = document.createElement('td');
+      inductor.textContent = mm(paired ? reading.tdk_mm : null);
+      if (paired && !Number.isFinite(reading.tdk_mm) && Number.isFinite(reading.tdk_native)) {
+        const nativeRange = document.createElement('small');
+        nativeRange.textContent = reading.tdk_native.toPrecision(3) + ' unscaled units';
+        inductor.append(nativeRange);
+      }
+      const difference = document.createElement('td');
+      difference.textContent = signedMm(paired ? reading.tdk_difference_mm : null);
+      row.append(inductor, difference);
+    }
+    const tag = document.createElement('td');
+    tag.textContent = mm(reading.tag_mm);
+    tag.hidden = !state.photo.tags_enabled;
+    row.append(tag);
+    const action = document.createElement('td');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'quiet small';
+    button.textContent = reading.mark ? 'Move mark' : 'Mark coil';
+    button.dataset.markPort = reading.port;
+    button.setAttribute('aria-label', reading.mark ? 'Move ' + reading.name + ' coil mark' : 'Mark ' + reading.name + ' coil');
+    button.addEventListener('click', () => beginMark(reading.port));
+    action.append(button);
+    row.append(action);
+    rows.append(row);
+  }
+  renderControls();
+}
+
+function stopPreview() {
+  if (!state.poll) return;
+  state.poll.controller?.abort();
+  clearTimeout(state.poll.timer);
+  state.poll = null;
+}
+
+function startPreview() {
+  if (state.poll || document.hidden) return;
+  const current = {controller: null, timer: null};
+  state.poll = current;
+  poll(current);
+}
+
+function startGloveStatus() {
+  if (gloveStatusPoll || document.hidden) return;
+  gloveStatusPoll = {controller: null, timer: null};
+  pollGloveStatus(gloveStatusPoll);
+}
+
+function stopGloveStatus() {
+  if (!gloveStatusPoll) return;
+  gloveStatusPoll.controller?.abort();
+  clearTimeout(gloveStatusPoll.timer);
+  gloveStatusPoll = null;
+}
+
+async function pollGloveStatus(current) {
+  const controller = new AbortController();
+  current.controller = controller;
+  const deadline = setTimeout(() => controller.abort(), 3000);
+  let result;
+  try {
+    const response = await fetch('/glove-status', {cache: 'no-store', signal: controller.signal});
+    if (response.ok) result = await response.json();
+  } catch {
+    // Retry when the local connection check becomes available.
+  } finally {
+    clearTimeout(deadline);
+  }
+  if (gloveStatusPoll !== current) return;
+  const indicator = $('glove-usb-status');
+  const message = result?.message || 'Glove connection check unavailable';
+  if (indicator.textContent !== message) indicator.textContent = message;
+  indicator.dataset.warning = String(result?.state !== 'connected');
+  current.timer = setTimeout(() => pollGloveStatus(current), 2000);
+}
+
+function observeShutter(frame) {
+  if (frame.shutter_recent !== true || !hasPhoneShutter(frame)) return;
+  const origin = frame.shutter_origin;
+  const sequence = frame.shutter_sequence;
+  if (!Number.isSafeInteger(sequence) || sequence <= (state.shutters.get(origin) || 0)) return;
+  state.shutters.set(origin, sequence);
+  try { sessionStorage.setItem(shutterKey, JSON.stringify([...state.shutters])); } catch {}
+  if (liveReady()) beginShot();
+}
+
+async function poll(current) {
+  let delay = 250;
+  const hadPhoneShutter = hasPhoneShutter(state.latest);
+  const controller = new AbortController();
+  current.controller = controller;
+  const deadline = setTimeout(() => controller.abort(), 3000);
+  try {
+    const frame = await post('/frame', {hand: state.side, tags: $('tags').checked, shutter: true}, controller.signal);
+    if (state.poll !== current) return;
+    state.latest = frame;
+    if (state.phase === 'taking' && state.shot?.options.tdk) {
+      const glove = frame.tdk;
+      if ((glove?.state === 'connecting' || glove?.state === 'capturing') && glove.message) {
+        status(glove.message);
+      }
+    }
+    if (liveReady()) {
+      if (state.phase !== 'frozen') delay = 90;
+      if (state.phase === 'arming') beginCountdown(state.shot);
+    }
+    observeShutter(frame);
+  } catch {
+    if (state.poll !== current) return;
+    state.latest = {state: 'unavailable', message: 'Camera connection lost. Trying again.'};
+  } finally {
+    clearTimeout(deadline);
+  }
+  if (state.poll !== current) return;
+  if (state.phase !== 'frozen') renderCamera();
+  else if (hasPhoneShutter(state.latest) !== hadPhoneShutter) renderControls();
+  current.timer = setTimeout(() => poll(current), delay);
+}
+
+function beginShot() {
+  if (!state.side || shooting() || editingPhoto() || document.hidden) return;
+  if (state.phase === 'live' && !liveReady()) return;
+  const shot = {
+    timer: null,
+    previousMark: state.markPort,
+    options: {hand: state.side, tags: $('tags').checked, tdk: $('include-tdk').checked},
+  };
+  state.shot = shot;
+  state.cursor = null;
+  if (state.phase === 'frozen') {
+    state.phase = 'arming';
+    state.latest = null;
+    state.markPort = null;
+    status('Waiting for a fresh frame. Move your bare hand out of view.');
+    renderCamera();
+    renderResults();
+    stopPreview();
+    startPreview();
+  } else {
+    beginCountdown(shot);
+  }
+}
+
+function beginCountdown(shot) {
+  if (!shot || state.shot !== shot) return;
+  state.phase = 'countdown';
+  let remaining = 3;
+  function tick() {
+    if (state.shot !== shot) return;
+    if (document.hidden) { cancelShot(); return; }
+    if (remaining === 0) {
+      if (!liveReady()) {
+        cancelShot();
+        status('The camera frame was lost. Wait for the preview before trying again.', true);
+        return;
+      }
+      takeSnapshot(shot);
+      return;
+    }
+    status('Capturing in ' + remaining + '… Hold the glove still and move your bare hand away.');
+    remaining--;
+    shot.timer = setTimeout(tick, 1000);
+  }
+  renderControls();
+  tick();
+}
+
+function restorePreview(shot) {
+  clearTimeout(shot.timer);
+  state.shot = null;
+  state.phase = state.photo ? 'frozen' : 'live';
+  state.markPort = state.photo ? shot.previousMark : null;
+  startPreview();
+  renderCamera();
+  renderResults();
+}
+
+function cancelShot() {
+  if (!counting() || !state.shot) return;
+  restorePreview(state.shot);
+  status('Capture cancelled.');
+}
+
+function validPhoto(photo) {
+  return photo?.id != null && imageReady(photo.preview)
+    && Number.isFinite(photo.width) && photo.width > 0
+    && Number.isFinite(photo.height) && photo.height > 0
+    && Array.isArray(photo.fingers);
+}
+
+async function takeSnapshot(shot) {
+  if (state.shot !== shot) return;
+  state.phase = 'taking';
+  status(shot.options.tdk ? 'Getting the glove ready… Keep your pose still.' : 'Freezing the camera frame…');
+  renderControls();
+  try {
+    const response = await post('/snapshot', shot.options);
+    if (!validPhoto(response.snapshot)) throw Error('The camera did not return a usable frozen frame.');
+    if (state.shot !== shot) return;
+    state.photo = response.snapshot;
+    state.shot = null;
+    state.phase = 'frozen';
+    state.markPort = null;
+    state.scaleSaved = false;
+    state.scaleFeedback = null;
+    renderCamera();
+    renderResults();
+    if (!state.photo.transmitter) beginMark(0, true);
+    else status('Frame captured. You can relax your hand.');
+  } catch (error) {
+    if (state.shot !== shot) return;
+    restorePreview(shot);
+    status(error.message, true);
+  }
+}
+
+function beginMark(port, justCaptured = false) {
+  if (state.phase !== 'frozen' || editingPhoto() || !state.photo) return;
+  state.markPort = port;
+  state.cursor = null;
+  const relax = justCaptured ? 'You can relax your hand. ' : '';
+  status(relax + 'Select the centre of the ' + receiverName(port) + ' housing on the frozen image.');
+  renderCamera();
+}
+
+async function markPoint(point) {
+  if (!marking() || editingPhoto()) return;
+  const photo = state.photo;
+  const port = state.markPort;
+  state.markPending = true;
+  renderControls();
+  status('Measuring ' + receiverName(port) + '…');
+  try {
+    const response = await post('/snapshot-point', {id: photo.id, port, x: point.x, y: point.y});
+    if (!validPhoto(response.snapshot) || response.snapshot.id !== photo.id) throw Error('The camera did not return a point for this frame.');
+    if (state.photo !== photo) return;
+    state.photo = response.snapshot;
+    state.markPort = null;
+    state.cursor = null;
+    status(port === 0 ? 'PREMO marked. Distances are shown below.' : receiverName(port) + ' coil marked.');
+  } catch (error) {
+    status(error.message, true);
+  } finally {
+    state.markPending = false;
+    renderCamera();
+    renderResults();
+  }
+}
+
+async function saveScale() {
+  if (!canSaveScale() || editingPhoto()) return;
+  const photo = state.photo;
+  state.scalePending = true;
+  state.scaleFeedback = null;
+  renderControls();
+  try {
+    const result = await post('/snapshot-scale', {id: photo.id});
+    const names = Array.isArray(result.ports) ? result.ports.map(port => 'J' + port).join(', ') : '';
+    const saved = names ? 'Saved the scale for ' + names + '.' : result.message || 'Saved the inductor scale.';
+    state.scaleSaved = true;
+    state.scaleFeedback = {text: saved + ' Take a different capture to compare.'};
+  } catch (error) {
+    state.scaleFeedback = {text: error.message, warning: true};
+  } finally {
+    state.scalePending = false;
+    renderControls();
+  }
+}
+
+$('preview').addEventListener('click', event => {
+  if (!marking() || editingPhoto()) return;
+  const box = imageBounds();
+  if (!box) return;
+  const x = (event.clientX - box.left) / box.width;
+  const y = (event.clientY - box.top) / box.height;
+  if (x < 0 || x > 1 || y < 0 || y > 1) {
+    status('Choose a point inside the camera image.', true);
+    return;
+  }
+  markPoint({x, y});
+});
+$('preview').addEventListener('keydown', event => {
+  if (!marking() || editingPhoto()) return;
+  const direction = {ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0]}[event.key];
+  if (event.key === 'Enter' && state.cursor) {
+    event.preventDefault();
+    markPoint(state.cursor);
+  } else if (direction) {
+    event.preventDefault();
+    const cursor = state.cursor || (state.markPort === 0 ? state.photo.transmitter
+      : state.photo.fingers.find(finger => finger.port === state.markPort)?.mark) || {x: .5, y: .5};
+    const step = event.shiftKey ? .002 : .01;
+    state.cursor = {
+      x: Math.max(0, Math.min(1, cursor.x + direction[0] * step)),
+      y: Math.max(0, Math.min(1, cursor.y + direction[1] * step)),
+    };
+    renderMarks();
+  }
+});
+$('preview').addEventListener('load', renderMarks);
+window.addEventListener('resize', renderMarks);
+$('capture').addEventListener('click', beginShot);
+$('cancel').addEventListener('click', cancelShot);
+$('mark-transmitter').addEventListener('click', () => beginMark(0));
+$('save-scale').addEventListener('click', saveScale);
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && counting()) cancelShot();
+  if (event.code !== 'Space' || event.repeat || event.ctrlKey || event.metaKey || event.altKey
+      || event.target.closest?.('input, button, select, textarea, a, summary, [contenteditable]')) return;
+  if (!$('capture').disabled) {
+    event.preventDefault();
+    beginShot();
+  }
+});
+sideChoices.forEach(choice => {
+  choice.checked = state.side === choice.value;
+  choice.addEventListener('change', () => {
+    if (!choice.checked) return;
+    state.side = choice.value;
+    try { localStorage.setItem(sideKey, state.side); } catch {}
+    state.latest = null;
+    stopPreview();
+    startPreview();
+    if (state.phase !== 'frozen') {
+      status('Capture when the camera can see the glove.');
+    } else {
+      status(sideNames[state.side] + ' glove selected for the next photo.');
+    }
+    renderCamera();
+  });
+});
+$('tags').addEventListener('change', () => {
+  stopPreview();
+  startPreview();
+});
+$('include-tdk').addEventListener('change', () => {
+  try { localStorage.setItem(tdkKey, String($('include-tdk').checked)); } catch {}
+  renderControls();
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    if (counting()) cancelShot();
+    stopPreview();
+    stopGloveStatus();
+  } else {
+    startPreview();
+    startGloveStatus();
+  }
+});
+window.addEventListener('pagehide', () => {
+  if (counting()) cancelShot();
+  stopPreview();
+  stopGloveStatus();
+});
+window.addEventListener('pageshow', () => {
+  startPreview();
+  startGloveStatus();
+});
+
+restoreTdkOption();
+if (state.side) status('Capture when the camera can see the glove.');
+renderCamera();
+startPreview();
+startGloveStatus();
+</script>
+</body>
+</html>
