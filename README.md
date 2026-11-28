@@ -8,6 +8,10 @@ Install Python dependencies with `python3 -m pip install -r requirements.txt`, t
 
 Read START-HERE.txt before powered tests. Firmware build instructions are in firmware-app/BUILD.txt. The viewer does not automatically flash hardware.
 
+## iPhone pose accuracy
+
+Use an iPhone's front TrueDepth camera to compare marked coil centres with the glove's magnetic receiver distances. The [setup guide](control-panel/POSE-ACCURACY.md) covers installing Glove Depth on the iPhone, preparing the Mac tracker, recording held poses, and reviewing saved frames and agreement.
+
 ## Saved scope and limitations
 
 Includes firmware source, local viewer, calibration algorithms, automated tests and required vendor assets. Hardware-specific calibration profiles, recordings, flash backups and build outputs remain on the development machine and are intentionally excluded. An empty checkout requires its own calibration before calibrated tracking can be reproduced. Browser display preferences are local to the browser.

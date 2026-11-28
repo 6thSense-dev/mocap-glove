@@ -10,9 +10,13 @@ sys.path.insert(0,str(ROOT.parent/'firmware-app/host'))
 from glove import parse_capture, capture_metadata
 TOKEN=secrets.token_urlsafe(32)
 PORT=8775
+# Full-glove schedule from /unified. Each burst reads at most one receiver per SPI bus.
+GLOVE_CAPTURE_MASKS=(9,18,4)  # J1+J4, J2+J5, J3
+TDK_ALL_RECEIVERS=31
 class Hub:
  def __init__(self):
   self.lock=threading.RLock();self.link=None;self.port='';self.status={};self.events=[];self.last_seen=time.monotonic();self.last_capture=None;self.readings={};self.last_poll=0;self.diagnostics={};self.last_coil=0;self.pose_calibration=None;self.motion_calibration=None;self.glove_calibrations={};self.pose_stabilizers={}
+  self.glove_map_profiles=None;self.glove_map_mask=None;self.glove_map_previous={}
  def log(self,message,level='info'):
   self.events.append({'time':datetime.datetime.now().strftime('%H:%M:%S'),'message':message,'level':level});self.events=self.events[-150:]
  def ports(self):
@@ -38,6 +42,7 @@ class Hub:
    try:self.link.close()
    except Exception:pass
   self.link=None;self.status={};self.readings={};self.port='';self.last_capture=None;self.diagnostics={};self.pose_calibration=None;self.motion_calibration=None;self.glove_calibrations={};self.pose_stabilizers={}
+  self.glove_map_profiles=None;self.glove_map_mask=None;self.glove_map_previous={}
  def emergency(self):
   # One-byte out-of-band firmware stop bypasses the transaction lock.
   if self.link:
@@ -162,6 +167,46 @@ class Hub:
      self.diagnostics['unified_profiles']={k:{'file':v['file'],'units':v['cal']['units'],'sample_count':v['cal']['sample_count'],'held_out_rms':v['cal']['held_out_rms']} for k,v in self.unified_profiles.items()}
      self.diagnostics['unified_source']={'rotation':self.unified_source,'physical_alignment':'approximate saved J1 references' if master and master.get('registration') else 'electrical axes A/B/C; physical directions unverified'}
      self.diagnostics['unified_errors']=errors
+    elif action=='glove_map_prepare':
+     from unified_tracking import load_profiles
+     self.glove_map_profiles=None;self.glove_map_mask=None;self.glove_map_previous={}
+     if not self.link:raise ValueError('Connect the hand hub first.')
+     if not self.status.get('sensors'):raise ValueError('Turn sensor power on before preparing a pose comparison.')
+     selection=glove_map_receiver_mask(data.get('ports'))
+     require_glove_map_receivers(self.status.get('found',0),selection)
+     if self.status.get('firmware') not in ('0.2.6-diagnostics','0.2.7-diagnostics'):raise ValueError('Pose comparison needs diagnostics firmware 0.2.6 or 0.2.7 with streaming support.')
+     profiles,_=load_profiles(ROOT,self.port)
+     source=self.exchange('tx_profile').decode(errors='replace').strip()
+     if source in ('ERR unknown command','ERR unknown command; use help'):
+      source=f'unreported (firmware {self.status["firmware"]})'
+     elif not re.fullmatch(r'TX profile=[A-Za-z0-9_.-]+ active_trip_ma=\d+ idle_trip_ma=\d+',source):
+      raise ValueError('Could not read the transmitter profile: '+source)
+     self.action('imu_on',{})
+     self.glove_map_profiles=profiles
+     self.glove_map_mask=selection
+     return {'port':self.port,'firmware':self.status['firmware'],'transmitter':source,
+             'capture_masks':glove_map_capture_masks(selection),'profiles':profile_filenames(profiles,selection)}
+    elif action=='glove_map_frame':
+     profiles=self.glove_map_profiles
+     selection=glove_map_receiver_mask(data.get('ports'))
+     if profiles is None or self.glove_map_mask!=selection or data.get('profiles')!=profile_filenames(profiles,selection):
+      raise ValueError('Prepare the glove before recording a pose frame.')
+     require_glove_map_receivers(self.status.get('found',0),selection)
+     if not self.status.get('sensors'):raise ValueError('Turn sensor power on before recording a pose frame.')
+     groups=[];captures=[]
+     for mask in glove_map_capture_masks(selection):
+      self.action('capture_stream',{'mask':mask,'bench_ready':data.get('bench_ready')})
+      capture=self.last_capture
+      captures.append(capture)
+      groups.append({'mask':mask,'capture':capture['file']})
+     # Transport failures leave the cycle incomplete. Solve after every requested group arrives.
+     fingers={}
+     for capture in captures:
+      for port,sp in capture['spectrum'].items():
+       reading=glove_map_reading(port,capture['file'],sp,profiles.get(port),self.glove_map_previous.get(port))
+       if 'position' in reading:self.glove_map_previous[port]=reading['position']
+       fingers[port]=reading
+     return {'groups':groups,'fingers':fingers}
     elif action=='unified_fit':
      from unified_tracking import fit_receivers
      self.exchange('sensors off');self.refresh()
@@ -376,6 +421,48 @@ class Hub:
     return self.state()
    except (serial.SerialException,OSError) as e:
     self.close();self.log(str(e),'error');raise ValueError(str(e)) from e
+
+def glove_map_receiver_mask(ports):
+ if ports is None:return TDK_ALL_RECEIVERS
+ if (not isinstance(ports,list) or not ports or any(type(port) is not int or not 1<=port<=5 for port in ports)
+     or len(ports)!=len(set(ports))):
+  raise ValueError('Select one or more distinct receiver ports J1 through J5.')
+ return sum(1<<(port-1) for port in ports)
+
+def require_glove_map_receivers(found,selection):
+ if selection==TDK_ALL_RECEIVERS and found!=TDK_ALL_RECEIVERS:
+  raise ValueError('Connect and probe all five TDK receivers.')
+ missing=[f'J{port}' for port in range(1,6) if selection&(1<<(port-1)) and not found&(1<<(port-1))]
+ if missing:raise ValueError(f"Connect and probe the selected receivers at {', '.join(missing)}.")
+
+def glove_map_capture_masks(selection):
+ return tuple(mask&selection for mask in GLOVE_CAPTURE_MASKS if mask&selection)
+
+def profile_filenames(profiles,selection=TDK_ALL_RECEIVERS):
+ return {str(port):profiles.get(str(port),{}).get('file') for port in range(1,6) if selection&(1<<(port-1))}
+
+def glove_map_reading(port,capture,spectrum,profile,previous):
+ from glove_tracking import signal_summary
+ from unified_tracking import coherent_pose
+ tones=signal_summary(spectrum)['tone_strength_counts']
+ reading={'sensor':int(port),'capture':capture,'profile':profile['file'] if profile else None,'tone_counts':tones}
+ counts=[tone.get('xyz_source_counts') for tone in spectrum['amplitudes']]
+ if spectrum['clipped']:
+  return dict(reading,reason='clipped',error='ADC signal clipped.')
+ if min(tones)<5:
+  return dict(reading,reason='weak',error='At least one transmitter tone is below 5 ADC counts.')
+ if any(value is None for value in counts):
+  return dict(reading,reason='timing',error='Capture has no transmitter timing reference.')
+ if not profile:
+  return dict(reading,reason='missing_profile',error='No saved calibration for this finger.')
+ try:
+  pose=coherent_pose(profile['cal'],counts,[[1,0,0],[0,1,0],[0,0,1]],previous)
+ except ValueError as e:
+  error=str(e)
+  reason='timing' if 'timing' in error.lower() or 'phase' in error.lower() else 'model'
+  return dict(reading,reason=reason,error=error)
+ return dict(reading,position=pose['position'],metric=pose['metric'],model_residual=pose['relative_residual'])
+
 def spectrum(rows,phase_ticks=None):
  # Magnitudes only: capture start is not a calibrated transmitter phase reference.
  result={}

@@ -1,0 +1,1844 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glove pose accuracy</title>
+<style>
+  :root { color-scheme:light; font:16px/1.5 system-ui,sans-serif; --ink:#172d28; --muted:#50665d; --paper:#fff; --back:#f2f6f3; --line:#d5e1d9; --accent:#215d4a; --soft:#eaf4ee; --warning:#924528; }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  body { margin:0; color:var(--ink); background:var(--back); }
+  main { max-width:1120px; margin:auto; padding:clamp(16px,4vw,44px); }
+  nav { display:flex; gap:14px; flex-wrap:wrap; margin-bottom:16px; font-size:.9rem; }
+  a { color:var(--accent); text-underline-offset:3px; }
+  h1,h2,h3,p { margin:0; }
+  h1 { font-size:clamp(2.05rem,5vw,3rem); line-height:1.1; letter-spacing:-.045em; }
+  h2 { font-size:1.18rem; letter-spacing:-.012em; }
+  h3 { font-size:1.03rem; }
+  p { margin:.35rem 0; }
+  .muted,small { color:var(--muted); }
+  .workbench { display:grid; grid-template-columns:minmax(0,1.65fr) minmax(0,1fr); gap:14px; margin:18px 0; }
+  .card { min-width:0; padding:clamp(13px,2.3vw,22px); border:1px solid var(--line); background:var(--paper); border-radius:14px; }
+  .section-head,.row { display:flex; align-items:center; gap:8px 12px; flex-wrap:wrap; }
+  .section-head { justify-content:space-between; }
+  .status { color:var(--muted); font-size:.86rem; }
+  .status[data-state="ready"] { color:var(--accent); }
+  .status[data-state="error"],.warning { color:var(--warning); }
+  .phone-status { padding:.55rem .7rem; margin-top:.65rem; border-radius:8px; background:var(--soft); }
+  .phone-status[data-state="ready"] { font-weight:650; }
+  .camera { position:relative; min-height:200px; aspect-ratio:16/10; display:grid; place-items:center; overflow:hidden; margin-top:10px; border-radius:10px; background:#202c27; color:#eff6f0; }
+  .camera img { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; }
+  .camera p { padding:0 15px; text-align:center; }
+  .framing-guide { position:absolute; border:1px dashed #f4fff4cc; border-radius:6px; box-shadow:0 0 0 1px #1e302b55; pointer-events:none; }
+  .depth-hint { margin:.55rem 0 0; padding:.55rem .7rem; border-left:3px solid #c68759; border-radius:0 8px 8px 0; background:#fff4e9; color:#743714; font-size:.9rem; font-weight:650; }
+  .pose-guide { position:absolute; inset:0; display:flex; flex-direction:column; justify-content:space-between; padding:clamp(10px,3.4%,20px); pointer-events:none; color:#f6fffc; background:linear-gradient(180deg,#0c1d19aa,transparent 44%,transparent 57%,#0c1d19aa); }
+  .pose-reticle { position:absolute; inset:23% 24%; border-radius:4px; opacity:.55; background:linear-gradient(#edfff7,#edfff7) left top/18px 2px,linear-gradient(#edfff7,#edfff7) left top/2px 18px,linear-gradient(#edfff7,#edfff7) right top/18px 2px,linear-gradient(#edfff7,#edfff7) right top/2px 18px,linear-gradient(#edfff7,#edfff7) left bottom/18px 2px,linear-gradient(#edfff7,#edfff7) left bottom/2px 18px,linear-gradient(#edfff7,#edfff7) right bottom/18px 2px,linear-gradient(#edfff7,#edfff7) right bottom/2px 18px; background-repeat:no-repeat; }
+  .pose-guide[data-pose="open"] .pose-reticle { display:none; }
+  .pose-guide-row { position:relative; display:flex; justify-content:space-between; align-items:flex-start; gap:8px; }
+  .pose-guide-row:last-child { align-items:flex-end; }
+  .pose-guide-copy { max-width:min(82%,26rem); padding:.38rem .68rem; border-radius:9px; background:#102720ed; }
+  .pose-phase { display:block; color:#bcebd8; font-size:.75rem; font-weight:720; }
+  .pose-target { display:block; font-size:clamp(1rem,2.55vw,1.4rem); line-height:1.15; overflow-wrap:anywhere; }
+  .pose-cue { display:block; margin-top:.15rem; font-size:clamp(.75rem,1.45vw,.86rem); line-height:1.25; }
+  .pose-time { display:flex; align-items:baseline; justify-content:center; gap:.12rem; flex:none; min-width:2.7rem; border-radius:999px; padding:.28rem .55rem; background:#102720ed; font-variant-numeric:tabular-nums; }
+  .pose-time strong { font-size:1.08rem; }
+  .pose-time span { color:#bcebd8; font-size:.72rem; }
+  .pose-track { width:min(54%,13rem); padding:.38rem .56rem .54rem; border-radius:8px; background:#102720ed; }
+  .pose-track small { display:block; color:#e3f5ed; font-size:.75rem; font-weight:630; }
+  .pose-segments { display:flex; gap:4px; margin-top:.28rem; }
+  .pose-segments span { flex:1; height:5px; min-width:0; overflow:hidden; border-radius:999px; background:#64877a; }
+  .pose-segments i { display:block; width:0; height:100%; border-radius:999px; background:#cbffe4; }
+  .pose-diagram { position:relative; width:clamp(86px,27%,156px); aspect-ratio:240/230; border-radius:11px; background:#122b23df; }
+  .pose-diagram canvas { position:absolute; inset:0; width:100%; height:100%; }
+  .pose-arrows { animation:pose-motion 1.3s ease-in-out infinite; animation-play-state:paused; }
+  .pose-guide[data-phase="positioning"] .pose-arrows { animation-play-state:running; }
+  @keyframes pose-motion { 0%,100% { opacity:.48; } 52% { opacity:1; } }
+  @media (prefers-reduced-motion:reduce) { .pose-arrows { animation:none; } }
+  .cue { margin:.9rem 0 0; padding:.8rem .85rem; border-left:3px solid #6ea086; background:var(--soft); border-radius:0 8px 8px 0; }
+  .cue strong { display:block; font-size:1.18rem; line-height:1.28; }
+  .cue p { margin:.32rem 0 0; }
+  .cue.camera-guided { position:absolute; width:1px; height:1px; margin:-1px; padding:0; border:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+  .actions { margin-top:.9rem; }
+  button,select,textarea,input[type=number],input[type=text] { min-height:44px; padding:.45rem .72rem; border:1px solid #a9beb2; border-radius:8px; background:#fff; color:var(--ink); font:inherit; }
+  button { cursor:pointer; font-weight:650; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button:disabled { opacity:.46; cursor:default; }
+  button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible, summary:focus-visible { outline:2px solid #147b5e; outline-offset:3px; }
+  .field { display:grid; gap:3px; font-size:.85rem; color:var(--muted); }
+  .hardware-setup { margin-top:.65rem; }
+  .profile-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; align-items:end; }
+  .profile-row select { width:100%; }
+  .setup-orientation { display:grid; grid-template-columns:minmax(0,1.05fr) minmax(0,1fr); gap:.55rem; align-items:center; margin:.55rem 0; padding:.45rem .6rem .45rem .3rem; border-radius:10px; background:var(--soft); }
+  .setup-orientation canvas { display:block; width:100%; }
+  .setup-orientation figcaption { font-size:.8rem; line-height:1.35; }
+  .setup-orientation strong { display:block; margin-bottom:.2rem; font-size:.88rem; }
+  .setup-fields { display:grid; gap:.65rem; margin:.65rem 0; }
+  .setup-fields input[type=text] { width:100%; }
+  .setup-receivers { min-width:0; margin:0; padding:0; border:0; }
+  .setup-receivers legend { padding:0; margin-bottom:.27rem; font-size:.85rem; color:var(--muted); }
+  .receiver-choices { display:flex; flex-wrap:wrap; gap:.34rem; }
+  .receiver-choices label { display:flex; min-height:36px; align-items:center; gap:.35rem; padding:.26rem .5rem; border:1px solid var(--line); border-radius:8px; font-size:.8rem; cursor:pointer; }
+  .receiver-choices label:has(input:checked) { background:var(--soft); border-color:#abc6b7; }
+  .receiver-choices input { margin:0; }
+  .setup-photo { position:absolute; inset:0; width:100%; height:100%; cursor:crosshair; touch-action:manipulation; }
+  .setup-photo:focus-visible { outline:2px solid #b9ffd8; outline-offset:-3px; }
+  .setup-guide { margin-top:.48rem; font-size:.92rem; }
+  .setup-guide strong { color:var(--ink); }
+  .setup-steps { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; margin:.75rem 0; }
+  .setup-steps button { min-height:38px; padding:.25rem .2rem; border-color:var(--line); font-size:.8rem; font-weight:570; }
+  .setup-steps button[data-marked="true"] { color:var(--accent); background:var(--soft); }
+  .setup-steps button[aria-current="step"] { color:#fff; background:var(--accent); border-color:var(--accent); opacity:1; }
+  .setup-tools button { min-height:39px; font-size:.84rem; }
+  #hardware-error { margin-top:.6rem; }
+  input,progress { accent-color:var(--accent); }
+  progress { width:100%; height:.62rem; margin:.65rem 0; }
+  textarea { width:100%; margin:.55rem 0 0; resize:vertical; }
+  .result { margin-top:14px; }
+  .history-picker { max-width:100%; }
+  .history-picker select { max-width:100%; }
+  .tolerance-input { display:flex; align-items:center; gap:.35rem; }
+  .tolerance-input input { width:5rem; font-variant-numeric:tabular-nums; }
+  .summary { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin:12px 0 16px; }
+  .summary > div { background:var(--soft); border-radius:8px; padding:.65rem .8rem; }
+  .summary dt { color:var(--muted); font-size:.82rem; }
+  .summary dd { margin:0; font-size:clamp(1.25rem,4vw,1.7rem); line-height:1.22; font-weight:690; font-variant-numeric:tabular-nums; }
+  .summary small { display:block; margin-top:.15rem; }
+  .scroll { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  caption { color:var(--muted); text-align:left; font-size:.84rem; margin-bottom:.35rem; }
+  th,td { text-align:right; white-space:nowrap; border-bottom:1px solid var(--line); padding:.55rem .43rem; }
+  th:first-child,td:first-child { text-align:left; }
+  thead th { color:var(--muted); font-size:.82rem; }
+  tbody tr:last-child > * { border-bottom:0; }
+  table button { min-height:36px; padding:.22rem .48rem; }
+  .review { display:grid; grid-template-columns:minmax(0,1.25fr) minmax(0,.75fr); gap:16px; margin-top:12px; align-items:start; }
+  .review-figure { min-width:0; margin:0; }
+  .review-image { position:relative; display:grid; place-items:center; overflow:hidden; aspect-ratio:4/3; border-radius:10px; color:#eff6f0; background:#202c27; }
+  .review-image img,.review-image canvas { position:absolute; inset:0; width:100%; height:100%; }
+  .review-image img { object-fit:contain; }
+  .review-image p { padding:.7rem; text-align:center; }
+  .overlay-tools { margin:.55rem 0 .3rem; font-size:.83rem; }
+  .overlay-tools label { display:inline-flex; min-height:36px; align-items:center; gap:.33rem; }
+  .overlay-tools select { min-height:36px; padding:.25rem .4rem; }
+  .legend-camera { color:#05788b; font-size:1.2em; font-weight:800; }
+  .legend-inductor { color:#995520; font-size:1.1em; font-weight:800; }
+  .overlay-caption { display:block; font-size:.82rem; }
+  .review-text { min-width:0; }
+  .review-text table { font-size:.92rem; }
+  .review-text th,.review-text td { padding-inline:.34rem; white-space:normal; }
+  .frame-nav { display:grid; grid-template-columns:44px minmax(100px,1fr) 44px; align-items:center; gap:8px; margin:.65rem 0 .45rem; }
+  .frame-nav button { padding:0; }
+  .timeline { display:block; width:100%; height:54px; margin-top:.75rem; cursor:pointer; }
+  input[type=range] { width:100%; min-height:44px; margin:0; }
+  .frame-head { font-variant-numeric:tabular-nums; }
+  .pass { color:var(--accent); font-weight:650; }
+  .miss { color:var(--warning); font-weight:650; }
+  .filter { min-width:12rem; }
+  details { margin-top:12px; }
+  summary { cursor:pointer; color:var(--accent); }
+  @media (max-width:930px) { .review { grid-template-columns:1fr; } }
+  @media (max-width:760px) { .workbench { grid-template-columns:1fr; } }
+  @media (max-width:440px) { .summary { grid-template-columns:1fr; } .actions button.primary { flex:1; } }
+</style>
+</head>
+<body>
+<main>
+  <nav><a href="/">Snapshot test</a><a href="/live">Live comparison</a></nav>
+  <header>
+    <h1>Glove pose accuracy</h1>
+    <p class="muted">Record a short sequence of poses and compare iPhone and inductor distances after the recording.</p>
+  </header>
+  <div class="workbench">
+    <section class="card" aria-labelledby="camera-title">
+      <div class="section-head">
+        <h2 id="camera-title">iPhone camera</h2>
+        <span id="camera-status" class="status" role="status">Looking for the iPhone stream</span>
+      </div>
+      <div id="camera-frame" class="camera">
+        <p id="camera-placeholder">Connect the iPhone over USB and tap <strong>Start stream</strong> in Glove Depth.</p>
+        <img id="preview" alt="Live iPhone view of the glove" draggable="false" hidden>
+        <div id="framing-guide" class="framing-guide" aria-hidden="true" hidden></div>
+        <canvas id="setup-photo" class="setup-photo" tabindex="0" aria-label="Mark a hardware center in the setup photo" aria-describedby="setup-photo-guide" hidden></canvas>
+        <div id="pose-guide" class="pose-guide" aria-hidden="true" hidden>
+          <div class="pose-reticle"></div>
+          <div class="pose-guide-row">
+            <div class="pose-guide-copy">
+              <span id="pose-guide-phase" class="pose-phase"></span>
+              <strong id="pose-guide-title" class="pose-target"></strong>
+              <span id="pose-guide-cue" class="pose-cue"></span>
+            </div>
+            <div id="pose-guide-time" class="pose-time"><strong id="pose-guide-seconds"></strong><span>s</span></div>
+          </div>
+          <div class="pose-guide-row">
+            <div id="pose-guide-track" class="pose-track">
+              <small id="pose-guide-count"></small>
+              <div id="pose-guide-segments" class="pose-segments"></div>
+            </div>
+            <div id="pose-guide-diagram" class="pose-diagram">
+              <canvas id="pose-guide-canvas" width="240" height="230"></canvas>
+              <canvas id="pose-guide-arrows" class="pose-arrows" width="240" height="230"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p id="depth-hint" class="depth-hint" role="status" hidden></p>
+      <p id="framing-cue" class="setup-guide muted" hidden></p>
+      <p id="setup-photo-guide" class="setup-guide muted" role="status" hidden></p>
+    </section>
+    <section class="card" aria-labelledby="record-title">
+      <div class="section-head">
+        <h2 id="record-title">Record poses</h2>
+        <span id="glove-status" class="status" role="status">Checking glove USB</span>
+      </div>
+      <div id="setup">
+        <div class="hardware-setup">
+          <div id="setup-profile-row" class="profile-row" hidden>
+            <label class="field">Tracking setup<select id="setup-profile"></select></label>
+            <button id="setup-new" type="button">New setup</button>
+          </div>
+          <div id="setup-framing">
+            <h3>Capture an open-hand photo</h3>
+            <figure class="setup-orientation">
+              <canvas id="setup-hand-diagram" width="228" height="174" aria-hidden="true"></canvas>
+              <figcaption><strong>Open hand, sensors up</strong>Spread your fingers slightly. Keep the selected receivers and transmitter visible with their faces toward the camera.</figcaption>
+            </figure>
+            <div class="setup-fields">
+              <label class="field">Glove hand
+                <select id="hand"><option value="right">Right hand</option><option value="left">Left hand</option></select>
+              </label>
+              <fieldset class="setup-receivers">
+                <legend>Receivers to measure</legend>
+                <div id="setup-receiver-list" class="receiver-choices"></div>
+                <small id="setup-receiver-warning" class="warning" hidden>Choose at least one receiver.</small>
+              </fieldset>
+              <label class="field">Setup name (optional)
+                <input id="setup-name" type="text" maxlength="60" placeholder="e.g. Small receiver boards">
+              </label>
+            </div>
+            <div class="row">
+              <button id="setup-capture" type="button" class="primary" disabled>Capture setup photo</button>
+              <button id="setup-cancel-framing" type="button" hidden>Cancel</button>
+            </div>
+          </div>
+          <div id="setup-marking" hidden>
+            <h3>Mark the centers</h3>
+            <div id="setup-steps" class="setup-steps" role="group" aria-label="Hardware centers"></div>
+            <p class="muted">Select a marked part to adjust its point. The setup saves after you mark every center.</p>
+            <div class="row actions setup-tools">
+              <button id="setup-overview" type="button">Show whole glove</button>
+              <button id="setup-retake" type="button">Retake photo</button>
+              <button id="setup-cancel" type="button" hidden>Cancel</button>
+              <button id="setup-retry" type="button" class="primary" hidden>Save setup</button>
+            </div>
+          </div>
+          <p id="hardware-error" class="status warning" role="status" hidden></p>
+        </div>
+        <div id="record-options" hidden>
+          <p id="setup-active-receivers" class="status"></p>
+          <p>Start in the same open-hand pose as the setup photo. Keep the receivers and transmitter in view as you follow the prompts.</p>
+          <details>
+            <summary>Choose poses</summary>
+            <label class="field">Poses after open hand
+              <textarea id="poses" rows="4" spellcheck="false">Fingers together
+Fingers spread
+Thumb out
+Slight wrist tilt</textarea>
+            </label>
+            <small>Enter one pose per line. Open hand is always recorded first.</small>
+          </details>
+        </div>
+      </div>
+      <div id="prompt" class="cue" hidden>
+        <strong id="step" role="status"></strong>
+        <p id="instruction"></p>
+        <progress id="progress" aria-label="Pose recording progress" max="1" hidden></progress>
+      </div>
+      <div class="row actions">
+        <button id="start" type="button" class="primary" disabled>Record on Mac</button>
+        <button id="stop" type="button" hidden>Stop and analyze</button>
+        <button id="retry" type="button" hidden>Analyze again</button>
+      </div>
+      <p id="phone-status" class="status phone-status" role="status" hidden></p>
+      <p id="notice" class="warning" role="status" hidden></p>
+    </section>
+  </div>
+  <section id="results" class="card result" aria-labelledby="results-title" hidden>
+    <div class="section-head">
+      <h2 id="results-title">Recording results</h2>
+      <label id="history-field" class="field history-picker" hidden>Saved recordings
+        <select id="history"><option value="">Latest recording</option></select>
+      </label>
+    </div>
+    <p id="report-setup" class="status" hidden></p>
+    <p id="history-status" class="status" role="status" hidden></p>
+    <div id="report-content" hidden>
+    <dl class="summary">
+      <div><dt id="tolerance-label">Within ±1 mm</dt><dd id="agreement">—</dd><small id="agreement-detail"></small></div>
+      <div><dt>Mean absolute difference</dt><dd id="mean-error">—</dd><small>Across paired measurements</small></div>
+      <div><dt>Measurement coverage</dt><dd id="coverage">—</dd><small id="coverage-detail"></small></div>
+    </dl>
+    <div class="scroll">
+      <table>
+        <caption>Agreement by pose</caption>
+        <thead><tr><th scope="col">Pose</th><th scope="col" id="pose-tolerance-label">Within ±1 mm</th><th scope="col">Mean absolute difference</th><th scope="col">Paired distances</th><th scope="col">All within tolerance</th></tr></thead>
+        <tbody id="pose-results"></tbody>
+      </table>
+    </div>
+    <details>
+      <summary>How this is scored</summary>
+      <p><span id="score-target"></span> Agreement is the share of paired distances within the stated tolerance. Coverage is the share of possible comparisons with readings from both devices.</p>
+      <p>Pose scores use the held portions of the recording. You can inspect the transitions in the frame review.</p>
+    </details>
+    <p><a id="report-link" hidden>Download report</a></p>
+    </div>
+  </section>
+  <section id="frame-review" class="card result" aria-labelledby="review-title" hidden>
+    <div class="section-head">
+      <h2 id="review-title">Review a frame</h2>
+      <div class="row">
+        <label id="review-tolerance-field" class="field" hidden>Agreement tolerance
+          <span class="tolerance-input"><span aria-hidden="true">±</span><input id="review-tolerance" aria-label="Agreement tolerance in millimetres" type="number" min="0" step="any" inputmode="decimal" value="1"><span aria-hidden="true">mm</span></span>
+        </label>
+        <label class="field filter">Pose<select id="pose-filter"><option value="">All poses</option></select></label>
+      </div>
+    </div>
+    <canvas id="timeline" class="timeline" width="920" height="54" aria-label="Agreement by frame. Green is the share within tolerance, orange is the share outside tolerance, and grey is missing data."></canvas>
+    <small id="timeline-key">Green is within tolerance, orange is outside tolerance, and grey is missing.</small>
+    <div class="frame-nav">
+      <button id="previous" type="button" aria-label="Previous frame">←</button>
+      <input id="frame-index" type="range" min="0" max="0" value="0" aria-label="Recorded frame">
+      <button id="next" type="button" aria-label="Next frame">→</button>
+    </div>
+    <p id="frame-heading" class="frame-head" aria-live="polite"></p>
+    <div id="review-layout" class="review">
+      <figure class="review-figure">
+        <div id="review-image-wrap" class="review-image">
+          <p id="review-placeholder">Loading recorded frame…</p>
+          <img id="review-image" alt="Glove at the selected recorded frame" draggable="false" hidden>
+          <canvas id="review-overlay" aria-hidden="true" hidden></canvas>
+        </div>
+        <div id="overlay-tools" class="overlay-tools row" hidden>
+          <label id="camera-toggle"><input id="camera-marks" type="checkbox" checked> <span class="legend-camera" aria-hidden="true">+</span> <span id="camera-marks-label">Camera tracking points</span></label>
+          <label id="camera-estimate-toggle" hidden><input id="camera-estimates" type="checkbox" checked> <span class="legend-camera" aria-hidden="true">◌</span> Camera estimates</label>
+          <label id="inductor-toggle" hidden><input id="inductor-marks" type="checkbox" checked> <span class="legend-inductor" aria-hidden="true">◇</span> Inductor estimate</label>
+          <label id="range-toggle" hidden>Inductor range bound <select id="review-range"><option value="auto">Auto</option><option value="">Off</option></select></label>
+          <label>Grid <select id="review-grid"><option value="">Off</option><option value="pixels">100 pixels</option><option value="metric" hidden>20 mm at PREMO depth</option></select></label>
+        </div>
+        <figcaption id="overlay-caption" class="overlay-caption muted"></figcaption>
+      </figure>
+      <div class="review-text">
+        <p id="frame-score"></p>
+        <div id="review-measurements" class="scroll">
+          <table>
+            <caption id="measurement-caption">Difference is inductor minus iPhone.</caption>
+            <thead><tr><th scope="col">Fingertip</th><th scope="col">iPhone</th><th scope="col">Inductor</th><th scope="col">Difference</th></tr></thead>
+            <tbody id="finger-results"></tbody>
+          </table>
+        </div>
+        <details id="transmitter-coordinates" hidden>
+          <summary id="transmitter-axes-label">Inductor positions in PREMO axes</summary>
+          <div class="scroll">
+            <table>
+              <caption id="transmitter-axes-caption">The inductor solver’s 3D coordinates relative to the PREMO transmitter.</caption>
+              <thead><tr><th scope="col">Fingertip</th><th scope="col">X (mm)</th><th scope="col">Y (mm)</th><th scope="col">Z (mm)</th></tr></thead>
+              <tbody id="transmitter-coordinate-rows"></tbody>
+            </table>
+          </div>
+        </details>
+      </div>
+    </div>
+  </section>
+</main>
+<script type="module">
+const $ = id => document.getElementById(id);
+const sideKey = 'iphone-coil-glove-hand-v1';
+const toleranceKey = 'glove-pose-review-tolerance-mm-v1';
+const setupKey = 'glove-pose-hardware-setup-v1';
+const knownPoses = $('poses').value;
+const recordingStates = new Set(['connecting', 'positioning', 'holding']);
+const busyStates = new Set([...recordingStates, 'saving', 'processing']);
+const fingers = ['Thumb', 'Index', 'Middle', 'Ring', 'Pinky'];
+const receiverPorts = fingers.map((_, index) => index + 1);
+const receiverTargets = fingers.map((name, index) => ({port:String(index + 1), name, part:`${name.toLowerCase()} receiver`}));
+const transmitterTarget = {port:'0', name:'Transmitter', part:'transmitter'};
+const packageCenterTarget = 'tdk_package_center';
+const markedCenterTarget = 'marked_receiver_center';
+const openTips = [[52,104],[83,43],[117,24],[150,37],[181,64]];
+const fingerBases = [[95,146],[93,117],[117,107],[141,112],[162,126]];
+const framingCue = 'Keep the wrist transmitter and receiver faces well inside the guide.';
+const poseGuides = new Map([
+  ['Open hand', {
+    id:'open', cue:`Match your saved setup. ${framingCue}`, tips:openTips,
+    arrows:[[[63,79],[59,65],[62,50]], [[133,59],[133,41],[133,24]], [[186,42],[191,33],[193,24]]],
+  }],
+  ['Fingers together', {
+    id:'together', cue:'Bring four fingers close. Leave a small gap so the receivers stay visible.',
+    tips:[[52,104],[96,43],[117,24],[141,37],[162,64]],
+    arrows:[[[53,54],[60,45],[75,45]], [[195,56],[190,47],[174,47]]],
+  }],
+  ['Fingers spread', {
+    id:'spread', cue:'Spread your fingers while keeping the receivers facing the camera.',
+    tips:[[44,106],[66,51],[110,24],[158,38],[202,66]],
+    arrows:[[[84,34],[73,28],[58,34]], [[168,32],[184,30],[199,42]]],
+  }],
+  ['Thumb out', {
+    id:'thumb-out', cue:'Move your thumb away from your palm.',
+    tips:[[24,111], ...openTips.slice(1)], arrows:[[[68,126],[47,128],[25,135]]],
+  }],
+  ['Slight wrist tilt', {
+    id:'wrist-tilt', cue:'Tilt about 15° with the receivers facing the camera.', tips:openTips, tilt:-Math.PI/12,
+    arrows:[[[164,191],[204,167],[187,131]]],
+  }],
+]);
+const missingReasons = {
+  outside_pose: 'Between pose holds', premo_not_tracked: 'Camera missed PREMO', premo_depth_unavailable: 'No PREMO depth',
+  receiver_not_tracked: 'Camera missed fingertip', receiver_depth_unavailable: 'No fingertip depth',
+  camera_timing_missing: 'No camera timing', no_synchronous_sample: 'No synchronized reading',
+  inductor_unscaled: 'Inductor needs a millimetre scale', inductor_unavailable: 'No inductor reading',
+};
+let current = {camera:{}, glove:{}, run:{state:'idle'}, phoneControl:{}};
+let stateLoaded = false;
+let pageActive = true;
+let pending = false;
+let revision = 0;
+let transportError = '';
+let notice = '';
+let report = null;
+let savedReport = null;
+let tolerancePreference = null;
+let reportRun = null;
+let reportLink = null;
+let selectedRun = '';
+let savedRuns = '';
+let historyRequest = null;
+let visibleFrames = [];
+let frameIndex = 0;
+let reviewKey = '';
+let reviewTimer = null;
+let reviewRequest = null;
+let reviewFrame = null;
+let gridPreference = null;
+let rangePreference = 'auto';
+let autoReview = false;
+let drawnGuide = '';
+let profiles = [];
+let preferredSetup = '';
+let setupMode = '';
+let setupDraft = null;
+let setupPending = '';
+let setupError = '';
+let setupProfileOptions = '';
+let drawnSetupHand = '';
+
+try {
+  if (localStorage.getItem(sideKey) === 'left') $('hand').value = 'left';
+  tolerancePreference = validTolerance(Number(localStorage.getItem(toleranceKey)));
+  preferredSetup = localStorage.getItem(setupKey) || '';
+} catch {}
+$('hand').addEventListener('change', () => {
+  try { localStorage.setItem(sideKey, $('hand').value); } catch {}
+  renderState();
+});
+
+function setText(node, value) {
+  if (node.textContent !== value) node.textContent = value;
+}
+const isJpeg = value => typeof value === 'string' && value.startsWith('data:image/jpeg;base64,');
+const previewAvailable = camera => camera?.state === 'live' && isJpeg(camera.preview);
+const cameraReady = camera => camera?.state === 'live';
+const gloveReady = glove => ['connected', 'ready', 'live'].includes(glove?.state);
+const active = () => busyStates.has(current.run?.state);
+const selectedSetup = () => profiles.find(profile => profile.id === preferredSetup) || profiles[0];
+const markingSetup = () => setupMode === 'marking' && !!setupDraft && !active();
+const canUseSetup = () => !setupMode && !!selectedSetup();
+const previewProfile = () => canUseSetup() && (!active() || recordingStates.has(current.run.state))
+  ? selectedSetup().id : null;
+const canStart = () => !pending && !transportError && !active() && current.phoneControl.state !== 'starting'
+  && canUseSetup() && cameraReady(current.camera) && gloveReady(current.glove);
+const counts = (a, b) => `${a ?? 0} / ${b ?? 0}`;
+const pct = number => Number.isFinite(number) ? `${number.toFixed(1).replace(/\.0$/, '')}%` : '—';
+const mm = number => Number.isFinite(number) ? `${number.toFixed(2)} mm` : '—';
+const delta = number => Number.isFinite(number) ? `${number > 0 ? '+' : ''}${number.toFixed(2)} mm` : '—';
+
+function parseReceiverPorts(value) {
+  if (!Array.isArray(value) || !value.length || value.some(port => !receiverPorts.includes(port))
+      || new Set(value).size !== value.length) return null;
+  return [...value].sort((a,b) => a - b);
+}
+const profilePorts = profile => parseReceiverPorts(profile?.ports) || receiverPorts;
+const reportPorts = data => parseReceiverPorts(data?.receiver_ports) || profilePorts(data?.hardware_profile);
+const receiverNames = ports => ports.map(port => fingers[port - 1]).join(', ');
+
+const setupReceiverInputs = receiverTargets.map(({name, port}) => {
+  const label = document.createElement('label');
+  const input = document.createElement('input');
+  const caption = document.createElement('span');
+  input.type = 'checkbox';
+  input.checked = true;
+  input.addEventListener('change', renderState);
+  caption.textContent = `${name} · J${port}`;
+  label.append(input, caption);
+  $('setup-receiver-list').append(label);
+  return input;
+});
+const chosenSetupPorts = () => receiverPorts.filter(port => setupReceiverInputs[port - 1].checked);
+
+function rememberSetup(id) {
+  preferredSetup = id;
+  try { localStorage.setItem(setupKey, id); } catch {}
+}
+
+function setTrackingProfiles(list) {
+  if (!Array.isArray(list)) return;
+  profiles = list.filter(profile => profile && typeof profile.id === 'string' && typeof profile.name === 'string'
+    && ['right', 'left'].includes(profile.hand));
+}
+
+function disarmSetupPhone() {
+  current.phoneControl = {};
+  revision++;
+  void post('state', {phone_control:null}, AbortSignal.timeout(3500)).catch(() => {});
+}
+
+function makeSetupButtons(targets) {
+  const buttons = targets.map((target, index) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = target.name;
+    button.addEventListener('click', () => chooseSetupPoint(index));
+    return button;
+  });
+  $('setup-steps').replaceChildren(...buttons);
+  return buttons;
+}
+
+function chooseSetupPoint(index) {
+  if (!setupDraft || setupPending) return;
+  const port = setupDraft.targets[index].port;
+  const zoom = setupDraft.points[port] || setupDraft.suggestions[port];
+  Object.assign(setupDraft, {index, zoom:validPoint(zoom) ? zoom : null, cursor:null});
+  setupError = '';
+  renderState();
+  paintSetupPhoto();
+}
+
+function renderTrackingSetup(working) {
+  const profile = selectedSetup();
+  const marking = markingSetup();
+  const framing = !working && !marking && (setupMode === 'framing' || !profile);
+  const finished = marking && setupDraft.targets.every(({port}) => !!setupDraft.points[port]);
+  setText($('record-title'), framing || marking ? 'Tracking setup' : 'Record poses');
+  const profileSignature = JSON.stringify(profiles);
+  const profileField = $('setup-profile');
+  if (profileSignature !== setupProfileOptions) {
+    setupProfileOptions = profileSignature;
+    profileField.replaceChildren(...profiles.map(item =>
+      new Option(`${item.name} · ${item.hand === 'left' ? 'Left' : 'Right'}`, item.id)));
+  }
+  if (profile) {
+    profileField.value = profile.id;
+    const ports = profilePorts(profile);
+    setText($('setup-active-receivers'), `Measuring ${receiverNames(ports)}`);
+  }
+  $('setup-profile-row').hidden = working || framing || marking || !profile;
+  $('setup-profile').disabled = pending || current.phoneControl.state === 'starting';
+  $('setup-new').disabled = $('setup-profile').disabled;
+  $('setup-framing').hidden = !framing;
+  $('setup-marking').hidden = !marking;
+  $('record-options').hidden = working || framing || marking || !profile;
+  const selectedPorts = chosenSetupPorts();
+  $('setup-capture').disabled = !selectedPorts.length || !!setupPending || pending || !!transportError || !previewAvailable(current.camera);
+  $('setup-receiver-warning').hidden = !!selectedPorts.length;
+  for (const input of setupReceiverInputs) input.disabled = !!setupPending;
+  if (framing) renderSetupHand($('hand').value, selectedPorts);
+  setText($('setup-capture'), setupPending === 'capture' ? 'Capturing…' : 'Capture setup photo');
+  $('setup-cancel-framing').hidden = !profile;
+  $('setup-cancel').hidden = !profile;
+  for (const id of ['setup-overview','setup-retake','setup-cancel','setup-cancel-framing','setup-name']) {
+    $(id).disabled = !!setupPending;
+  }
+  $('setup-retry').hidden = !finished;
+  $('setup-retry').disabled = !!setupPending;
+  setText($('setup-retry'), setupPending === 'save' ? 'Saving…' : 'Save setup');
+  $('hardware-error').hidden = working || !setupError;
+  setText($('hardware-error'), setupError);
+  $('setup-photo').hidden = !marking;
+  $('setup-photo-guide').hidden = !marking;
+  if (!marking) return;
+  setupDraft.buttons.forEach((button, index) => {
+    const {port, name} = setupDraft.targets[index];
+    const marked = !!setupDraft.points[port];
+    button.dataset.marked = String(marked);
+    button.disabled = !!setupPending;
+    button.setAttribute('aria-label', marked ? `${name}, marked` : name);
+    if (index === setupDraft.index) button.setAttribute('aria-current', 'step');
+    else button.removeAttribute('aria-current');
+  });
+  $('setup-overview').hidden = !setupDraft.zoom;
+  const target = setupDraft.targets[setupDraft.index];
+  const instruction = setupDraft.zoom ? `Click the center of the ${target.part}.`
+    : `Click near the ${target.part} to zoom in.`;
+  setText($('setup-photo-guide'), setupPending === 'save' ? 'Saving the hardware setup…'
+    : `${setupDraft.index + 1} of ${setupDraft.targets.length} · ${instruction}`);
+}
+
+function setupView(draft, width, height) {
+  const {naturalWidth:w, naturalHeight:h} = draft.photo;
+  let source = {x:0, y:0, w, h};
+  if (draft.zoom) {
+    const ratio = width / height;
+    const cropWidth = Math.min(w, h * ratio) * .31;
+    const cropHeight = cropWidth / ratio;
+    const x = Math.max(0, Math.min(w - cropWidth, draft.zoom[0] * (w - 1) + .5 - cropWidth / 2));
+    const y = Math.max(0, Math.min(h - cropHeight, draft.zoom[1] * (h - 1) + .5 - cropHeight / 2));
+    source = {x, y, w:cropWidth, h:cropHeight};
+  }
+  const scale = Math.min(width / source.w, height / source.h);
+  return {source, scale, x:(width - source.w * scale) / 2, y:(height - source.h * scale) / 2};
+}
+
+function paintSetupPhoto() {
+  if (!markingSetup()) return;
+  const canvas = $('setup-photo');
+  const rect = canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  const resolution = Math.min(window.devicePixelRatio || 1, 2);
+  const width = Math.round(rect.width * resolution);
+  const height = Math.round(rect.height * resolution);
+  if (canvas.width !== width || canvas.height !== height) {
+    canvas.width = width;
+    canvas.height = height;
+  }
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const draft = setupDraft;
+  const {source, scale, x, y} = setupView(draft, rect.width, rect.height);
+  const photoWidth = draft.photo.naturalWidth, photoHeight = draft.photo.naturalHeight;
+  ctx.setTransform(resolution, 0, 0, resolution, 0, 0);
+  ctx.clearRect(0, 0, rect.width, rect.height);
+  ctx.drawImage(draft.photo, source.x, source.y, source.w, source.h, x, y, source.w * scale, source.h * scale);
+  const toCanvas = ([u,v]) => [x + (u * (photoWidth - 1) + .5 - source.x) * scale,
+    y + (v * (photoHeight - 1) + .5 - source.y) * scale];
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, source.w * scale, source.h * scale);
+  ctx.clip();
+  for (const point of Object.values(draft.points)) {
+    ctx.beginPath();
+    ctx.arc(...toCanvas(point), 5.5, 0, Math.PI * 2);
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = '#142a22';
+    ctx.stroke();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#bbffdc';
+    ctx.stroke();
+  }
+  if (draft.cursor) {
+    const [cx, cy] = toCanvas(draft.cursor);
+    ctx.beginPath();
+    ctx.moveTo(cx - 13, cy); ctx.lineTo(cx - 4, cy);
+    ctx.moveTo(cx + 4, cy); ctx.lineTo(cx + 13, cy);
+    ctx.moveTo(cx, cy - 13); ctx.lineTo(cx, cy - 4);
+    ctx.moveTo(cx, cy + 4); ctx.lineTo(cx, cy + 13);
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = '#142a22';
+    ctx.stroke();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#f2fff9';
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function setupPhotoPoint(event) {
+  const rect = $('setup-photo').getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+  const {source, scale, x, y} = setupView(setupDraft, rect.width, rect.height);
+  const px = (event.clientX - rect.left - x) / scale;
+  const py = (event.clientY - rect.top - y) / scale;
+  if (px < 0 || py < 0 || px > source.w || py > source.h) return null;
+  const clamp = value => Math.max(0, Math.min(1, value));
+  return [clamp((source.x + px - .5) / (setupDraft.photo.naturalWidth - 1)),
+    clamp((source.y + py - .5) / (setupDraft.photo.naturalHeight - 1))];
+}
+
+function pickSetupPoint(point) {
+  if (!point || !setupDraft || setupPending) return;
+  const draft = setupDraft;
+  if (!draft.zoom) {
+    draft.zoom = point;
+    draft.cursor = null;
+    renderState();
+    paintSetupPhoto();
+    return;
+  }
+  const {port} = draft.targets[draft.index];
+  const {naturalWidth:width, naturalHeight:height} = draft.photo;
+  const duplicate = Object.entries(draft.points).some(([other, xy]) => other !== port
+    && Math.hypot((point[0] - xy[0]) * width, (point[1] - xy[1]) * height) < 4);
+  if (duplicate) {
+    setupError = 'Those centers are too close together. Click the center of the highlighted step.';
+    renderState();
+    return;
+  }
+  draft.points[port] = point;
+  const next = draft.targets.findIndex(target => !draft.points[target.port]);
+  if (next >= 0) chooseSetupPoint(next);
+  else void saveTrackingSetup();
+}
+
+function beginTrackingSetup(mode = 'framing') {
+  if (active() || setupPending || pending || current.phoneControl.state === 'starting') return;
+  setupMode = mode;
+  setupDraft = null;
+  setupError = '';
+  disarmSetupPhone();
+  renderState();
+}
+
+async function captureTrackingSetup() {
+  if ($('setup-capture').disabled || active()) return;
+  const ports = chosenSetupPorts();
+  setupMode = 'framing';
+  setupPending = 'capture';
+  setupError = '';
+  disarmSetupPhone();
+  renderState();
+  try {
+    const {setup} = await post('setup/capture', {hand:$('hand').value, ports}, AbortSignal.timeout(55000));
+    if (typeof setup?.id !== 'string' || !isJpeg(setup.preview)) throw new Error('Could not freeze a setup photo.');
+    const frozenPorts = setup.ports == null ? receiverPorts : parseReceiverPorts(setup.ports);
+    if (!frozenPorts || frozenPorts.join(',') !== ports.join(',')) throw new Error('Could not confirm the selected receivers. Try capturing again.');
+    const photo = new Image();
+    photo.src = setup.preview;
+    await photo.decode();
+    if (photo.naturalWidth !== setup.width || photo.naturalHeight !== setup.height
+        || setup.width < 2 || setup.height < 2) throw new Error('The setup photo has an unexpected size.');
+    const targets = [...frozenPorts.map(port => receiverTargets[port - 1]), transmitterTarget];
+    setupDraft = {id:setup.id, photo, targets, buttons:makeSetupButtons(targets),
+      suggestions:setup.suggestions || {}, points:{}, index:0, zoom:null, cursor:null};
+    setupMode = 'marking';
+  } catch (error) {
+    setupError = error.message || 'Could not freeze a setup photo. Try again.';
+  } finally {
+    setupPending = '';
+    revision++;
+    if (markingSetup()) {
+      chooseSetupPoint(0);
+      $('camera-frame').scrollIntoView({block:'nearest'});
+      $('setup-photo').focus({preventScroll:true});
+    } else renderState();
+  }
+}
+
+async function saveTrackingSetup() {
+  if (!setupDraft || setupPending) return;
+  setupPending = 'save';
+  setupError = '';
+  renderState();
+  paintSetupPhoto();
+  try {
+    const {profile} = await post('setup/save', {
+      id:setupDraft.id, name:$('setup-name').value.trim(), points:setupDraft.points,
+    }, AbortSignal.timeout(7500));
+    if (typeof profile?.id !== 'string') throw new Error('Could not save the tracking setup.');
+    setTrackingProfiles([profile, ...profiles.filter(item => item.id !== profile.id)]);
+    rememberSetup(profile.id);
+    setupDraft = null;
+    setupMode = '';
+    $('setup-name').value = '';
+  } catch (error) {
+    setupError = error.message || 'Could not save the tracking setup. Try again.';
+  } finally {
+    setupPending = '';
+    revision++;
+    renderState();
+    if (!setupDraft && canUseSetup()) {
+      $('start').scrollIntoView({block:'nearest'});
+      if (!$('start').disabled) $('start').focus({preventScroll:true});
+    }
+  }
+}
+
+function drawGuideArrow(ctx, [from, bend, tip]) {
+  const angle = Math.atan2(tip[1] - bend[1], tip[0] - bend[0]);
+  ctx.beginPath();
+  ctx.moveTo(...from);
+  ctx.quadraticCurveTo(...bend, ...tip);
+  ctx.moveTo(tip[0] - 11 * Math.cos(angle - .55), tip[1] - 11 * Math.sin(angle - .55));
+  ctx.lineTo(...tip);
+  ctx.lineTo(tip[0] - 11 * Math.cos(angle + .55), tip[1] - 11 * Math.sin(angle + .55));
+  ctx.stroke();
+}
+
+function drawHandShape(shape, tips, outline, fill) {
+  shape.lineCap = shape.lineJoin = 'round';
+  shape.strokeStyle = outline;
+  shape.fillStyle = fill;
+  for (const [index, [tipX,tipY]] of tips.entries()) {
+    const [baseX,baseY] = fingerBases[index];
+    shape.beginPath();
+    shape.moveTo(baseX, baseY);
+    shape.quadraticCurveTo((baseX + tipX) / 2, tipY * .64 + baseY * .36, tipX, tipY);
+    shape.lineWidth = index === 0 ? 20 : 17;
+    shape.stroke();
+    shape.lineWidth -= 6;
+    shape.save();
+    shape.strokeStyle = fill;
+    shape.stroke();
+    shape.restore();
+  }
+  shape.beginPath();
+  shape.moveTo(83, 140);
+  shape.quadraticCurveTo(84, 114, 98, 112);
+  shape.quadraticCurveTo(136, 100, 166, 115);
+  shape.quadraticCurveTo(180, 126, 172, 156);
+  shape.quadraticCurveTo(168, 177, 153, 186);
+  shape.lineTo(153, 205);
+  shape.lineTo(109, 205);
+  shape.lineTo(109, 186);
+  shape.quadraticCurveTo(84, 168, 83, 140);
+  shape.closePath();
+  shape.lineWidth = 3;
+  shape.fill();
+  shape.stroke();
+}
+
+function drawSetupBoard(ctx, x, y, width, height) {
+  ctx.fillStyle = '#215d4a';
+  ctx.fillRect(x - width / 2, y - height / 2, width, height);
+  ctx.fillStyle = '#c8f6e1';
+  ctx.fillRect(x - 2, y - 3, 4, 6);
+}
+
+function renderSetupHand(hand, ports) {
+  const drawing = `${hand}/${ports.join(',')}`;
+  if (drawing === drawnSetupHand) return;
+  const canvas = $('setup-hand-diagram');
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  drawnSetupHand = drawing;
+  const {width,height} = canvas;
+  ctx.clearRect(0, 0, width, height);
+  ctx.fillStyle = '#215d4a';
+  ctx.fillRect(97, 7, 34, 23);
+  ctx.fillRect(104, 3, 13, 4);
+  ctx.beginPath();
+  ctx.arc(114, 18.5, 6, 0, Math.PI * 2);
+  ctx.fillStyle = '#eaf4ee';
+  ctx.fill();
+  ctx.strokeStyle = '#80a998';
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([3,4]);
+  ctx.beginPath();
+  ctx.moveTo(105, 33);
+  ctx.lineTo(57, 100);
+  ctx.moveTo(123, 33);
+  ctx.lineTo(181, 95);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.beginPath();
+  ctx.moveTo(114, 36);
+  ctx.lineTo(114, 54);
+  ctx.lineTo(110, 49);
+  ctx.moveTo(114, 54);
+  ctx.lineTo(118, 49);
+  ctx.stroke();
+  ctx.save();
+  ctx.translate(hand === 'left' ? width - 16 : 16, 62);
+  ctx.scale(hand === 'left' ? -.82 : .82, .49);
+  drawHandShape(ctx, openTips, '#658475', '#bdd7c8');
+  for (const port of ports) drawSetupBoard(ctx, ...openTips[port - 1], 14, 20);
+  drawSetupBoard(ctx, 131, 170, 24, 26);
+  ctx.restore();
+}
+
+function drawPoseGuide(guide, hand, ports) {
+  const canvas = $('pose-guide-canvas');
+  const shape = canvas.getContext('2d');
+  const motion = $('pose-guide-arrows').getContext('2d');
+  if (!shape || !motion) return;
+  const {width,height} = canvas;
+  const left = hand === 'left';
+  for (const ctx of [shape, motion]) {
+    ctx.setTransform(left ? -1 : 1, 0, 0, 1, left ? width : 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    ctx.lineCap = ctx.lineJoin = 'round';
+  }
+  if (guide.tilt) {
+    shape.translate(124, 183);
+    shape.rotate(guide.tilt);
+    shape.translate(-124, -183);
+  }
+  drawHandShape(shape, guide.tips, '#d9f7eb', '#547d6e');
+  shape.fillStyle = '#c8f6e1';
+  for (const port of ports) {
+    const [tipX,tipY] = guide.tips[port - 1];
+    shape.fillRect(tipX - 4, tipY - 4, 8, 8);
+  }
+  motion.lineWidth = 4;
+  motion.strokeStyle = '#a9f9d3';
+  for (const arrow of guide.arrows) drawGuideArrow(motion, arrow);
+}
+
+function renderFramingGuide() {
+  const {run} = current;
+  const preview = $('preview');
+  const guide = $('framing-guide');
+  const cue = $('framing-cue');
+  const timed = run.state === 'holding' || run.state === 'positioning';
+  const openHand = timed && (run.pose?.label ?? run.pose) === 'Open hand';
+  const framing = !active() || run.state === 'connecting' || openHand;
+  const {clientWidth:width, clientHeight:height, naturalWidth, naturalHeight} = preview;
+  guide.hidden = !framing || preview.hidden || !width || !height || !naturalWidth || !naturalHeight;
+  cue.hidden = guide.hidden || openHand;
+  if (guide.hidden) return;
+  const scale = Math.min(width / naturalWidth, height / naturalHeight);
+  const imageWidth = naturalWidth * scale;
+  const imageHeight = naturalHeight * scale;
+  const vertical = (height - imageHeight) / 2 + imageHeight * 0.11;
+  const horizontal = (width - imageWidth) / 2 + imageWidth * 0.11;
+  guide.style.inset = `${vertical}px ${horizontal}px`;
+  setText(cue, framingCue);
+}
+
+function renderPoseGuide(run, pose, showPreview) {
+  const overlay = $('pose-guide');
+  const holding = run.state === 'holding';
+  const guiding = showPreview && (holding || run.state === 'positioning');
+  overlay.hidden = !guiding;
+  if (!guiding) return false;
+  const guide = poseGuides.get(pose);
+  const hand = run.hand === 'left' || run.hand === 'right' ? run.hand : $('hand').value;
+  overlay.dataset.phase = run.state;
+  overlay.dataset.pose = guide?.id || 'custom';
+  overlay.dataset.hand = hand;
+  setText($('pose-guide-phase'), holding ? 'Hold still' : 'Get ready');
+  setText($('pose-guide-title'), pose || 'Next pose');
+  const holdCue = guide?.id === 'open' ? framingCue : 'Keep the receivers in view.';
+  setText($('pose-guide-cue'), holding ? holdCue : guide?.cue || 'Move into this pose with the receivers in view.');
+  const seconds = Number.isFinite(run.seconds_left) ? Math.max(0, Math.ceil(run.seconds_left)) : null;
+  $('pose-guide-time').hidden = seconds === null;
+  if (seconds !== null) setText($('pose-guide-seconds'), String(seconds));
+
+  const index = run.pose_index;
+  const total = run.pose_total;
+  const hasProgress = Number.isInteger(index) && Number.isInteger(total) && index > 0 && index <= total && total <= 8;
+  $('pose-guide-track').hidden = !hasProgress;
+  if (hasProgress) {
+    setText($('pose-guide-count'), `Pose ${index} of ${total}`);
+    const segments = $('pose-guide-segments');
+    if (segments.children.length !== total) {
+      segments.replaceChildren();
+      for (let count = 0; count < total; count++) {
+        const segment = document.createElement('span');
+        segment.append(document.createElement('i'));
+        segments.append(segment);
+      }
+    }
+    const progress = holding && Number.isFinite(run.hold_progress) ? Math.max(0, Math.min(1, run.hold_progress)) : 0;
+    for (const [slot, segment] of Array.from(segments.children).entries()) {
+      const fraction = slot + 1 < index ? 1 : slot + 1 === index ? progress : 0;
+      segment.firstElementChild.style.width = `${fraction * 100}%`;
+    }
+  }
+
+  $('pose-guide-diagram').hidden = !guide;
+  const ports = parseReceiverPorts(run.receiver_ports) || profilePorts(selectedSetup());
+  const drawing = `${guide?.id}/${hand}/${ports.join(',')}`;
+  if (guide && drawnGuide !== drawing) {
+    drawPoseGuide(guide, hand, ports);
+    drawnGuide = drawing;
+  }
+  return true;
+}
+
+function renderState() {
+  const {camera, glove, run, phoneControl} = current;
+  const marking = markingSetup();
+  const showPreview = !marking && !transportError && previewAvailable(camera);
+  if (showPreview && $('preview').getAttribute('src') !== camera.preview) $('preview').src = camera.preview;
+  if (!showPreview) $('preview').removeAttribute('src');
+  $('preview').hidden = !showPreview;
+  $('camera-placeholder').hidden = showPreview || marking;
+  const depthHint = camera.depth_hint;
+  const depthMessage = showPreview && pageActive && !document.hidden && current.previewProfile
+    && current.previewProfile === previewProfile() && ['lower', 'reframe'].includes(depthHint?.kind)
+    && typeof depthHint.message === 'string' ? depthHint.message : '';
+  $('depth-hint').hidden = !depthMessage;
+  setText($('depth-hint'), depthMessage);
+  const cameraMessage = transportError ? 'Camera connection paused' : camera?.message || 'Looking for the iPhone stream';
+  setText($('camera-title'), marking ? 'Setup photo' : 'iPhone camera');
+  setText($('camera-status'), marking ? 'Captured frame' : cameraMessage);
+  $('camera-status').dataset.state = marking ? 'ready' : transportError ? 'error' : cameraReady(camera) ? 'ready' : '';
+  setText($('glove-status'), glove?.message || 'Checking glove USB');
+  $('glove-status').dataset.state = gloveReady(glove) ? 'ready' : glove?.state === 'disconnected' ? 'error' : '';
+
+  const working = active();
+  const pose = typeof run.pose === 'string' ? run.pose : run.pose?.label;
+  const phase = run.state;
+  const timed = phase === 'positioning' || phase === 'holding';
+  const guiding = renderPoseGuide(run, pose, showPreview);
+  renderFramingGuide();
+  const remaining = Number.isFinite(run.seconds_left) ? ` · ${Math.ceil(run.seconds_left)} s` : '';
+  const poseProgress = run.pose_index && run.pose_total ? `${run.pose_index} of ${run.pose_total} · ` : '';
+  const headlines = {
+    connecting: 'Connecting inductors', positioning: `${poseProgress}Get ready for ${pose || 'the next pose'}${remaining}`,
+    holding: `${poseProgress}Hold ${pose || 'this pose'}${remaining}`, saving: 'Saving the recording',
+    processing: 'Analyzing the recording', done: 'Recording analyzed', error: 'The recording needs attention',
+  };
+  $('prompt').hidden = (!headlines[phase] && !pending) || (!working && (!!setupMode || !selectedSetup() && phase === 'done'));
+  $('prompt').classList.toggle('camera-guided', guiding);
+  setText($('step'), headlines[phase] || 'Starting…');
+  const hasProgress = working && Number.isFinite(run.progress) && (phase === 'processing' || run.progress > 0);
+  $('progress').hidden = !hasProgress;
+  if (hasProgress) $('progress').value = Math.max(0, Math.min(run.progress, 1));
+  const captureCounts = timed && Number.isInteger(run.frame_count) && Number.isInteger(run.glove_cycle_count)
+    ? `${run.frame_count} camera frames · ${run.glove_cycle_count} inductor readings` : '';
+  const moveHint = phase === 'positioning' && poseGuides.get(pose)?.cue;
+  setText($('instruction'), moveHint || run.message || captureCounts);
+  $('setup').hidden = working;
+  $('hand').disabled = working || pending || !!setupPending;
+  $('poses').disabled = working || pending;
+  renderTrackingSetup(working);
+  $('start').hidden = working || !canUseSetup();
+  $('start').disabled = !canStart();
+  $('stop').hidden = !recordingStates.has(phase);
+  $('stop').disabled = pending;
+  $('retry').hidden = !run.can_retry || working || !!setupMode || (!!selectedRun && selectedRun !== run.run_id);
+  $('retry').disabled = pending;
+  const phoneMessages = {
+    armed: 'iPhone ready · Press a volume button to record.',
+    waiting: phoneControl.message || 'Waiting for the iPhone and glove to be ready.',
+    starting: phoneControl.message || 'Starting the recording from the iPhone…',
+    error: phoneControl.message || 'The iPhone could not start recording.',
+  };
+  const phoneStatus = $('phone-status');
+  const phoneMessage = phoneMessages[phoneControl.state] || '';
+  phoneStatus.hidden = working || pending || !canUseSetup() || !pageActive || document.hidden || !!transportError || !phoneMessage;
+  phoneStatus.dataset.state = phoneControl.state === 'armed' ? 'ready' : phoneControl.state || '';
+  setText(phoneStatus, phoneMessage);
+  const warning = notice || transportError || run.notice || '';
+  setText($('notice'), warning);
+  $('notice').hidden = !warning;
+}
+
+function cell(row, value, tag = 'td') {
+  const node = document.createElement(tag);
+  if (tag === 'th') node.scope = 'row';
+  node.textContent = value;
+  row.append(node);
+  return node;
+}
+
+function historyMessage(text, warning = false) {
+  const element = $('history-status');
+  element.dataset.state = warning ? 'error' : '';
+  element.hidden = !text;
+  setText(element, text);
+}
+
+function renderRuns(runs) {
+  if (!Array.isArray(runs)) return;
+  const signature = JSON.stringify(runs);
+  if (signature === savedRuns) return;
+  savedRuns = signature;
+  const history = $('history');
+  history.replaceChildren(new Option('Latest recording', ''));
+  for (const run of runs) {
+    if (typeof run.id !== 'string') continue;
+    const count = Number.isInteger(run.frame_count) ? ` · ${run.frame_count} frames` : '';
+    const detail = run.report_ready ? '' : ' · unscored';
+    history.add(new Option(`${run.label}${count}${detail}`, run.id));
+  }
+  history.value = selectedRun;
+  $('history-field').hidden = !runs.length;
+  if (runs.length) $('results').hidden = false;
+}
+
+function clearReport() {
+  if (reportLink) URL.revokeObjectURL(reportLink);
+  savedReport = report = reportRun = reportLink = null;
+  $('report-content').hidden = true;
+  $('report-setup').hidden = true;
+  $('frame-review').hidden = true;
+  clearFrameReview();
+}
+
+function followNewRecording() {
+  autoReview = true;
+  historyRequest?.abort();
+  historyRequest = null;
+  selectedRun = $('history').value = '';
+  clearReport();
+  historyMessage('');
+  $('results').hidden = $('history-field').hidden;
+}
+
+async function chooseRun() {
+  selectedRun = $('history').value;
+  historyRequest?.abort();
+  historyRequest = null;
+  autoReview = false;
+  clearReport();
+  renderState();
+  const runId = selectedRun || (current.run.state === 'done' ? current.run.run_id : null);
+  if (!runId) {
+    historyMessage('The latest results will appear after analysis.');
+    return;
+  }
+  const request = historyRequest = new AbortController();
+  const timeout = setTimeout(() => request.abort(), 4500);
+  historyMessage('Loading recording…');
+  try {
+    const saved = await post('report', {run_id:runId}, request.signal);
+    if (historyRequest !== request) return;
+    if (!saved.report || saved.run_id !== runId) throw new Error('Recording unavailable.');
+    tally(saved.report, runId);
+  } catch (error) {
+    if (historyRequest === request) historyMessage(error.message || 'Recording unavailable.', true);
+  } finally {
+    clearTimeout(timeout);
+    if (historyRequest === request) historyRequest = null;
+  }
+}
+
+function validTolerance(value) {
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+function scoreAtTolerance(data, tolerance) {
+  if (!data.summary || tolerance === (validTolerance(data.tolerance_mm) ?? 1)) return data;
+  // Reclassify the saved pairs using the recorder's comparison epsilon.
+  // All distance, coverage, and timing statistics come from the saved report.
+  const ports = reportPorts(data);
+  const poseTotals = new Map();
+  const totals = {within_pairs:0, all_within:0};
+  const frames = (data.frames || []).map(frame => {
+    let within = 0;
+    const measurements = (frame.fingers || []).map(finger => {
+      const passes = Number.isFinite(finger.error_mm) ? Math.abs(finger.error_mm) <= tolerance + 1e-9 : null;
+      if (passes && ports.includes(Number(finger.port))) within++;
+      return {...finger, within_tolerance:passes};
+    });
+    if (frame.pose_id != null) {
+      const key = String(frame.pose_id);
+      const pose = poseTotals.get(key) || {within_pairs:0, all_within:0};
+      const completePass = Number(within === ports.length);
+      pose.within_pairs += within;
+      pose.all_within += completePass;
+      totals.within_pairs += within;
+      totals.all_within += completePass;
+      poseTotals.set(key, pose);
+    }
+    return {...frame, fingers:measurements, within_pairs:within,
+      accuracy_pct:frame.compared_pairs ? 100 * within / frame.compared_pairs : null};
+  });
+  function retally(row, counts) {
+    const within = counts?.within_pairs ?? 0;
+    const result = {...row, within_pairs:within, accuracy_pct:row.compared_pairs ? 100 * within / row.compared_pairs : null};
+    const allWithin = counts?.all_within ?? 0;
+    if ('all_five_within_frames' in row) result.all_five_within_frames = allWithin;
+    if ('all_selected_within_frames' in row || !('all_five_within_frames' in row)) result.all_selected_within_frames = allWithin;
+    return result;
+  }
+  return {...data, tolerance_mm:tolerance, frames, summary:retally(data.summary, totals),
+    poses:(data.poses || []).map(pose => retally(pose, poseTotals.get(String(pose.id))))};
+}
+
+function setReviewTolerance(event) {
+  if (!savedReport?.summary) return;
+  const input = event.target;
+  const tolerance = validTolerance(Number(input.value));
+  if (tolerance === null) {
+    if (event.type === 'change') input.value = report.tolerance_mm ?? 1;
+    return;
+  }
+  if (tolerance === tolerancePreference) return;
+  tolerancePreference = tolerance;
+  try { localStorage.setItem(toleranceKey, String(tolerance)); } catch {}
+  report = scoreAtTolerance(savedReport, tolerance);
+  renderMetrics(report, report.poses || [], reportRun);
+  selectPose(true);
+  drawReview();
+}
+
+function tally(reportData, runId) {
+  savedReport = reportData;
+  const tolerance = tolerancePreference ?? validTolerance(reportData.tolerance_mm) ?? 1;
+  report = scoreAtTolerance(reportData, tolerance);
+  reportRun = runId;
+  $('review-tolerance-field').hidden = !report.summary;
+  $('review-tolerance').value = tolerance;
+  const packageCenters = report.receiver_target === packageCenterTarget;
+  const markedCenters = report.receiver_target === markedCenterTarget;
+  const hardwareName = report.hardware_profile?.name;
+  $('report-setup').hidden = !hardwareName;
+  if (hardwareName) setText($('report-setup'), `Hardware setup · ${hardwareName} · ${receiverNames(reportPorts(report))}`);
+  setText($('score-target'), packageCenters
+    ? 'Each comparison measures the straight-line distance between a TDK package center and the PREMO marker.'
+    : markedCenters ? 'Each comparison uses the straight-line distance between a marked receiver center and the transmitter center.'
+      : 'Each comparison uses the distance between a camera-tracked receiver point and the PREMO marker.');
+  setText($('transmitter-axes-label'), markedCenters ? 'Inductor positions in transmitter axes' : 'Inductor positions in PREMO axes');
+  setText($('transmitter-axes-caption'), markedCenters ? 'The inductor solver’s 3D coordinates relative to the transmitter.'
+    : 'The inductor solver’s 3D coordinates relative to the PREMO transmitter.');
+  const poses = Array.isArray(report.poses) ? report.poses : [];
+  $('pose-filter').replaceChildren(new Option('All poses', ''));
+  for (const pose of poses) $('pose-filter').add(new Option(pose.label, pose.id));
+  $('results').hidden = false;
+  $('report-content').hidden = !report.summary;
+  if (report.summary) renderMetrics(report, poses, runId);
+  historyMessage(report.summary ? '' : 'Saved frames are ready for review. This take has no distance report.');
+  selectPose();
+  if (autoReview && !document.hidden) $('results').scrollIntoView({block:'start'});
+  autoReview = false;
+}
+
+function renderMetrics(report, poses, runId) {
+  const overall = report.summary;
+  const tolerance = Number.isFinite(report.tolerance_mm) ? report.tolerance_mm : 1;
+  const within = `Within ±${tolerance} mm`;
+  setText($('tolerance-label'), within);
+  setText($('pose-tolerance-label'), within);
+  setText($('agreement'), pct(overall.accuracy_pct));
+  setText($('agreement-detail'), Number.isFinite(overall.accuracy_pct)
+    ? `${overall.within_pairs} of ${overall.compared_pairs} paired distances` : 'No paired distances');
+  setText($('mean-error'), mm(overall.mean_absolute_error_mm));
+  setText($('coverage'), pct(overall.coverage_pct));
+  setText($('coverage-detail'), `${counts(overall.compared_pairs, overall.possible_pairs)} distances paired · ${counts(overall.complete_frames, overall.total_frames)} complete frames`);
+  $('pose-results').replaceChildren();
+  for (const pose of poses) {
+    const row = document.createElement('tr');
+    const heading = cell(row, '', 'th');
+    const review = document.createElement('button');
+    review.type = 'button';
+    review.textContent = pose.label;
+    review.setAttribute('aria-label', `Review frames for ${pose.label}`);
+    review.addEventListener('click', () => {
+      $('pose-filter').value = String(pose.id);
+      selectPose();
+      $('frame-review').scrollIntoView({block:'start'});
+      $('frame-index').focus({preventScroll:true});
+    });
+    heading.append(review);
+    cell(row, pct(pose.accuracy_pct));
+    cell(row, mm(pose.mean_absolute_error_mm));
+    cell(row, counts(pose.compared_pairs, pose.possible_pairs));
+    cell(row, counts(pose.all_selected_within_frames ?? pose.all_five_within_frames, pose.total_frames));
+    $('pose-results').append(row);
+  }
+  if (reportLink) URL.revokeObjectURL(reportLink);
+  reportLink = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], {type:'application/json'}));
+  $('report-link').href = reportLink;
+  $('report-link').download = `glove-poses-${runId || 'report'}.json`;
+  $('report-link').hidden = false;
+}
+
+function selectPose(keepFrame = false) {
+  const selected = $('pose-filter').value;
+  const frames = Array.isArray(report?.frames) ? report.frames : [];
+  visibleFrames = selected ? frames.filter(frame => String(frame.pose_id) === selected) : frames;
+  if (!keepFrame) frameIndex = 0;
+  $('frame-review').hidden = !visibleFrames.length;
+  $('frame-index').max = Math.max(0, visibleFrames.length - 1);
+  drawFrame();
+}
+
+function drawTimeline() {
+  const canvas = $('timeline');
+  const ctx = canvas.getContext('2d');
+  canvas.hidden = $('timeline-key').hidden = !report?.summary;
+  if (!ctx || !visibleFrames.length || !report?.summary) return;
+  const {width, height} = canvas;
+  const step = width / visibleFrames.length;
+  const gap = Math.min(step * .14, 1.5);
+  const bar = Math.max(1, step - gap);
+  const expected = reportPorts(report).length;
+  ctx.clearRect(0, 0, width, height);
+  visibleFrames.forEach((frame, index) => {
+    const y = height - 6;
+    const count = Math.max(0, Math.min(expected, frame.compared_pairs || 0));
+    const good = Math.max(0, Math.min(count, frame.within_pairs || 0));
+    const bad = count - good;
+    const x = index * step;
+    ctx.fillStyle = '#d5e1d9';
+    ctx.fillRect(x, 4, bar, y - 4);
+    ctx.fillStyle = '#c78666';
+    ctx.fillRect(x, y - ((y - 4) * count / expected), bar, (y - 4) * bad / expected);
+    ctx.fillStyle = '#3e896a';
+    ctx.fillRect(x, y - ((y - 4) * good / expected), bar, (y - 4) * good / expected);
+  });
+  const x = Math.min(width - 3, frameIndex * step + step / 2);
+  ctx.fillStyle = '#172d28';
+  ctx.fillRect(x - 1, 0, 2, height);
+}
+
+function reviewPlaceholder(text) {
+  $('review-image').hidden = true;
+  $('review-overlay').hidden = true;
+  $('overlay-tools').hidden = true;
+  $('review-placeholder').hidden = false;
+  setText($('review-placeholder'), text);
+  setText($('overlay-caption'), '');
+}
+
+function clearFrameReview() {
+  clearTimeout(reviewTimer);
+  reviewRequest?.abort();
+  reviewRequest = reviewFrame = null;
+  reviewKey = '';
+  $('review-image').removeAttribute('src');
+  reviewPlaceholder('Loading recorded frame…');
+}
+
+function loadFrameImage(frame) {
+  const run = reportRun;
+  if (!run || !Number.isSafeInteger(frame)) return;
+  const key = `${run}/${frame}`;
+  if (key === reviewKey) return;
+  clearFrameReview();
+  reviewKey = key;
+  reviewTimer = setTimeout(async () => {
+    const request = reviewRequest = new AbortController();
+    const timeout = setTimeout(() => request.abort(), 4000);
+    try {
+      const result = await post('frame', {run_id:run,frame}, request.signal);
+      if (reviewRequest !== request || reviewKey !== key) return;
+      if (result.run_id !== run || result.frame !== frame || !isJpeg(result.image)) {
+        throw new Error('The recorded image is unavailable.');
+      }
+      reviewFrame = result;
+      renderFrameMeasurements(visibleFrames[frameIndex]);
+      $('review-image').src = result.image;
+    } catch (error) {
+      if (reviewRequest === request) reviewPlaceholder(error.message || 'The recorded image is unavailable.');
+    } finally {
+      clearTimeout(timeout);
+      if (reviewRequest === request) reviewRequest = null;
+    }
+  }, 85);
+}
+
+const validPoint = point => Array.isArray(point) && point.length === 2
+  && point.every(value => Number.isFinite(value) && value >= 0 && value <= 1);
+function frameRanges() {
+  if (!Array.isArray(reviewFrame?.inductor_ranges)) return [];
+  const ports = reportPorts(report);
+  return reviewFrame.inductor_ranges.filter(range => ports.includes(Number(range.port)));
+}
+const reviewRanges = () => frameRanges().filter(range => Number.isFinite(range.distance_mm) && range.distance_mm >= 0);
+
+function drawGrid(ctx, width, height, mode, grid) {
+  if (!mode) return;
+  ctx.lineWidth = Math.max(1, width / 1200);
+  ctx.strokeStyle = '#f6ffff8c';
+  ctx.beginPath();
+  if (mode === 'metric') {
+    for (const [x1,y1,x2,y2] of grid?.lines || []) {
+      if (![x1,y1,x2,y2].every(Number.isFinite)) continue;
+      ctx.moveTo(x1 * width, y1 * height);
+      ctx.lineTo(x2 * width, y2 * height);
+    }
+  } else {
+    for (let x = 100; x < width; x += 100) {
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, height);
+    }
+    for (let y = 100; y < height; y += 100) {
+      ctx.moveTo(0, y);
+      ctx.lineTo(width, y);
+    }
+  }
+  ctx.stroke();
+}
+
+function drawPointLabels(ctx, marks, width, height, displayWidth) {
+  const fontSize = Math.max(16, width * .019, width * 10.5 / displayWidth);
+  const pad = fontSize * .18;
+  ctx.font = `600 ${fontSize}px system-ui`;
+  ctx.textBaseline = 'alphabetic';
+  ctx.lineWidth = Math.max(3, fontSize * .18);
+  ctx.strokeStyle = '#17241e';
+  const occupied = marks.map(({x, y, size}) => [x - size, y - size, x + size, y + size]);
+  const labels = marks.filter(mark => mark.name).sort((a, b) => Number(!!b.score) - Number(!!a.score));
+  for (const {x, y, size, name, score} of labels) {
+    const difference = score ? delta(score.error_mm) : '';
+    const nameWidth = ctx.measureText(difference ? `${name} ` : name).width;
+    const labelWidth = nameWidth + ctx.measureText(difference).width;
+    const gap = size + pad;
+    const right = x + gap;
+    const left = x - gap - labelWidth;
+    const centered = x - labelWidth / 2;
+    const above = y - gap;
+    const below = y + gap + fontSize;
+    const beside = y + fontSize * .34;
+    const placements = [[right,above],[left,above],[right,beside],[left,beside],[right,below],[left,below],[centered,above],[centered,below]];
+    let best;
+    for (const [px, py] of placements) {
+      const labelLeft = Math.max(pad, Math.min(width - labelWidth - pad, px));
+      const baseline = Math.max(fontSize + pad, Math.min(height - pad * 2, py));
+      const bounds = [labelLeft - pad, baseline - fontSize - pad, labelLeft + labelWidth + pad, baseline + pad * 2];
+      const overlap = occupied.reduce((area, box) => area
+        + Math.max(0, Math.min(bounds[2], box[2]) - Math.max(bounds[0], box[0]))
+        * Math.max(0, Math.min(bounds[3], box[3]) - Math.max(bounds[1], box[1])), 0);
+      if (!best || overlap < best.overlap) best = {labelLeft, baseline, bounds, overlap};
+      if (overlap === 0) break;
+    }
+    const {labelLeft, baseline, bounds} = best;
+    occupied.push(bounds);
+    ctx.strokeText(name, labelLeft, baseline);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(name, labelLeft, baseline);
+    if (difference) {
+      ctx.strokeText(difference, labelLeft + nameWidth, baseline);
+      ctx.fillStyle = score.within_tolerance === true ? '#b9ffd8' : score.within_tolerance === false ? '#ffb599' : '#ffffff';
+      ctx.fillText(difference, labelLeft + nameWidth, baseline);
+    }
+  }
+  return labels.some(label => label.score);
+}
+
+function drawMark(ctx, point, width, height, kind) {
+  const x = point[0] * width;
+  const y = point[1] * height;
+  const size = Math.max(8, width * .009);
+  ctx.beginPath();
+  if (kind === 'camera') {
+    ctx.moveTo(x - size, y); ctx.lineTo(x + size, y);
+    ctx.moveTo(x, y - size); ctx.lineTo(x, y + size);
+  } else if (kind === 'camera-estimate') {
+    ctx.arc(x, y, size, 0, 2 * Math.PI);
+  } else {
+    ctx.moveTo(x, y - size); ctx.lineTo(x + size, y);
+    ctx.lineTo(x, y + size); ctx.lineTo(x - size, y);
+    ctx.closePath();
+  }
+  const color = kind.startsWith('camera') ? '#52e7f6' : '#ffc18a';
+  if (kind === 'inductor-registered') {
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+  if (kind.endsWith('-estimate')) ctx.setLineDash([size * .45, size * .3]);
+  ctx.lineWidth = Math.max(4, size * .45);
+  ctx.strokeStyle = '#18241f';
+  ctx.stroke();
+  ctx.lineWidth = Math.max(2, size * .24);
+  ctx.strokeStyle = color;
+  ctx.stroke();
+  ctx.setLineDash([]);
+  return {x, y, size};
+}
+
+function inductorBasis(item) {
+  return item.inductor_basis ?? reviewFrame?.inductor_basis;
+}
+
+function selectRange(inductors) {
+  const select = $('review-range');
+  const ranges = reviewRanges().sort((a, b) => a.port - b.port);
+  select.replaceChildren(new Option('Auto', 'auto'), new Option('Off', ''));
+  for (const range of ranges) select.add(new Option(range.name, range.port));
+  $('range-toggle').hidden = !ranges.length;
+  const selected = ranges.find(range => String(range.port) === rangePreference);
+  select.value = selected || rangePreference === 'auto' ? rangePreference : '';
+  if (rangePreference !== 'auto') return selected;
+  if (inductors.some(item => inductorBasis(item) !== 'inferred_camera_direction')) return;
+  const projected = new Set(inductors.map(item => Number(item.port)));
+  return ranges.find(range => !projected.has(Number(range.port)));
+}
+
+function drawRange(ctx, range, width, height) {
+  const points = range.contour.filter(point => Array.isArray(point) && point.length === 2 && point.every(Number.isFinite));
+  if (points.length < 2) return;
+  ctx.beginPath();
+  ctx.moveTo(points[0][0] * width, points[0][1] * height);
+  for (const [x, y] of points.slice(1)) ctx.lineTo(x * width, y * height);
+  const weight = Math.max(2, width * .0018);
+  ctx.setLineDash([weight * 4, weight * 3]);
+  ctx.lineWidth = weight * 2;
+  ctx.strokeStyle = '#382b20a0';
+  ctx.stroke();
+  ctx.lineWidth = weight;
+  ctx.strokeStyle = '#ffc18ad9';
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+function rangeDescription(range, transmitter) {
+  const states = {
+    projected: 'The dashed outline bounds the possible image positions across depths.',
+    covers_image: 'This range is compatible with the entire camera image.',
+    outside_image: 'This range projects outside the recorded image.',
+    no_premo_depth: `The image bound needs a depth reading for ${transmitter}.`,
+  };
+  const state = range.range_state || (range.contour ? 'projected' : '');
+  return `${range.name} is ${mm(range.distance_mm)} from ${transmitter}. ${states[state] || 'This frame has an inductor distance only.'}`;
+}
+
+function drawReview() {
+  const image = $('review-image');
+  if (!reviewFrame || !image.naturalWidth || image.getAttribute('src') !== reviewFrame.image) return;
+  const {naturalWidth:width,naturalHeight:height} = image;
+  image.hidden = false;
+  $('review-image-wrap').style.aspectRatio = `${width}/${height}`;
+  $('review-placeholder').hidden = true;
+  const canvas = $('review-overlay');
+  if (canvas.width !== width || canvas.height !== height) {
+    canvas.width = width;
+    canvas.height = height;
+  }
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const ports = reportPorts(report);
+  const points = Array.isArray(reviewFrame.points)
+    ? reviewFrame.points.filter(item => Number(item.port) === 0 || ports.includes(Number(item.port))) : [];
+  const vision = points.filter(item => validPoint(item.vision));
+  const estimates = points.filter(item => !validPoint(item.vision) && validPoint(item.vision_estimate));
+  const inductors = points.filter(item => validPoint(item.inductor));
+  const range = selectRange(inductors);
+  const receiverTarget = reviewFrame.receiver_target ?? report?.receiver_target;
+  const packageCenters = receiverTarget === packageCenterTarget;
+  const markedCenters = receiverTarget === markedCenterTarget;
+  const transmitter = markedCenters ? 'the transmitter' : 'PREMO';
+  const metric = $('review-grid').querySelector('option[value="metric"]');
+  const calibrated = !!reviewFrame.grid?.lines?.length;
+  metric.hidden = !calibrated;
+  metric.disabled = !calibrated;
+  if (calibrated) setText(metric, markedCenters ? '20 mm at transmitter depth' : reviewFrame.grid.label || '20 mm at PREMO depth');
+  const desiredGrid = gridPreference ?? 'metric';
+  $('review-grid').value = desiredGrid === 'metric' && !calibrated ? 'pixels' : desiredGrid;
+  $('overlay-tools').hidden = false;
+  $('camera-toggle').hidden = !vision.length;
+  setText($('camera-marks-label'), packageCenters ? 'TDK package centers + PREMO'
+    : markedCenters ? 'Marked receivers + transmitter' : 'Camera tracking points');
+  $('camera-estimate-toggle').hidden = !estimates.length;
+  $('inductor-toggle').hidden = !inductors.length;
+  canvas.hidden = false;
+  ctx.clearRect(0, 0, width, height);
+  ctx.lineCap = 'round';
+  drawGrid(ctx, width, height, $('review-grid').value, reviewFrame.grid);
+  if (Array.isArray(range?.contour)) drawRange(ctx, range, width, height);
+  const showVision = $('camera-marks').checked;
+  const showEstimates = $('camera-estimates').checked;
+  const frame = visibleFrames[frameIndex];
+  const scores = new Map((frame && frame.frame === reviewFrame.frame ? frame.fingers || [] : [])
+    .filter(finger => Number.isFinite(finger.error_mm)).map(finger => [Number(finger.port), finger]));
+  const marks = [];
+  const markPoint = (item, field, kind, label = true) => {
+    const marker = drawMark(ctx, item[field], width, height, kind);
+    const name = markedCenters && Number(item.port) === 0 ? 'Transmitter' : item.name;
+    marks.push({...marker, name:label ? name : '', score:scores.get(Number(item.port))});
+  };
+  const notes = [];
+  if ($('inductor-marks').checked) {
+    const bases = new Set(inductors.map(inductorBasis));
+    for (const item of inductors) {
+      const basis = inductorBasis(item);
+      const kind = basis === 'registered_xyz' ? 'inductor-registered'
+        : basis === 'inferred_camera_direction' ? 'inductor-estimate' : 'inductor';
+      const alreadyLabeled = validPoint(item.vision) ? showVision : showEstimates && validPoint(item.vision_estimate);
+      markPoint(item, 'inductor', kind, !alreadyLabeled);
+    }
+    if (bases.has('camera_direction')) notes.push(`Hollow amber diamonds use inductor distance along the camera’s direction from ${transmitter}.`);
+    if (bases.has('inferred_camera_direction')) notes.push('Dashed amber diamonds use an estimated camera direction.');
+    if (bases.has('registered_xyz')) notes.push('Filled amber diamonds use 3D inductor positions aligned to the image.');
+  }
+  if (showEstimates && estimates.length) {
+    for (const item of estimates) markPoint(item, 'vision_estimate', 'camera-estimate');
+    const fromBoard = estimates.some(item => item.vision_basis === 'board_geometry');
+    const fromTrack = estimates.some(item => item.vision_basis === 'short_gap');
+    const clue = fromBoard && fromTrack ? 'visible board geometry or nearby frames'
+      : fromBoard ? 'visible board geometry' : 'nearby frames';
+    notes.push(`Dashed cyan circles use ${clue} to estimate receiver positions. Scores use verified camera points.`);
+  }
+  if (showVision) {
+    for (const item of vision) markPoint(item, 'vision', 'camera');
+    if (vision.length) notes.push(packageCenters
+      ? 'Cyan crosses mark the camera-verified TDK package centers and PREMO.'
+      : markedCenters ? 'Cyan crosses show the camera tracks for the centers marked during setup.'
+        : 'Cyan crosses show the original camera tracking points for the receivers and PREMO.');
+  }
+  if (range) notes.push(rangeDescription(range, transmitter));
+  if ($('review-grid').value === 'metric') notes.push(`The grid shows scale at ${transmitter}’s depth.`);
+  if (!vision.length && !estimates.length && !inductors.length && !range) notes.push('No tracked points in this frame.');
+  if (drawPointLabels(ctx, marks, width, height, canvas.clientWidth || width)) {
+    notes.unshift('Labels show inductor minus iPhone. Green is within tolerance and orange is outside.');
+  }
+  setText($('overlay-caption'), notes.join(' '));
+}
+
+function drawFrame() {
+  if (!visibleFrames.length) return;
+  frameIndex = Math.max(0, Math.min(frameIndex, visibleFrames.length - 1));
+  const frame = visibleFrames[frameIndex];
+  $('frame-index').value = frameIndex;
+  $('frame-index').disabled = visibleFrames.length < 2;
+  $('previous').disabled = frameIndex === 0;
+  $('next').disabled = frameIndex === visibleFrames.length - 1;
+  const seconds = Number.isFinite(frame.seconds) ? ` · ${frame.seconds.toFixed(2)} s` : '';
+  const label = `${frame.pose_label || 'Transition'} · Frame ${frame.frame + 1}${seconds}`;
+  setText($('frame-heading'), label);
+  $('frame-index').setAttribute('aria-valuetext', label);
+  const count = frame.compared_pairs || 0;
+  const expected = reportPorts(report).length;
+  const tolerance = report.tolerance_mm ?? 1;
+  const timing = Number.isFinite(frame.pairing_ms) ? ` · pairing span ${Math.round(frame.pairing_ms)} ms` : '';
+  setText($('frame-score'), !report.summary ? 'Saved frame · unscored recording' : count
+    ? `${pct(frame.accuracy_pct)} agreement · ${frame.within_pairs} within ±${tolerance} mm · ${count}/${expected} paired${timing}`
+    : frame.pose_id != null ? 'No paired distances in this frame.' : 'Moving between poses.');
+  loadFrameImage(frame.frame);
+  renderFrameMeasurements(frame);
+  drawTimeline();
+}
+
+function renderFrameMeasurements(frame) {
+  if (!frame || !report) return;
+  const ranges = new Map(reviewRanges().map(range => [Number(range.port), range.distance_mm]));
+  $('review-measurements').hidden = !report.summary && !ranges.size;
+  const found = new Map((frame.fingers || []).map(item => [Number(item.port), item]));
+  const packageCenters = report.receiver_target === packageCenterTarget;
+  const markedCenters = report.receiver_target === markedCenterTarget;
+  let hasInductorOnly = false;
+  $('finger-results').replaceChildren();
+  for (const port of reportPorts(report)) {
+    const finger = found.get(port);
+    const row = document.createElement('tr');
+    cell(row, fingers[port - 1], 'th');
+    cell(row, mm(finger?.camera_mm));
+    const inductor = finger?.inductor_mm ?? ranges.get(port);
+    cell(row, mm(inductor));
+    const paired = Number.isFinite(finger?.error_mm);
+    hasInductorOnly ||= !paired && Number.isFinite(inductor);
+    let missing = missingReasons[finger?.reason] || 'No paired distance';
+    if (packageCenters && finger?.reason === 'receiver_not_tracked') missing = 'Camera could not verify TDK package';
+    if (packageCenters && finger?.reason === 'receiver_depth_unavailable') missing = 'No TDK package depth';
+    if (markedCenters && finger?.reason === 'premo_not_tracked') missing = 'Camera lost the transmitter center';
+    if (markedCenters && finger?.reason === 'premo_depth_unavailable') missing = 'No transmitter depth';
+    const difference = cell(row, paired ? delta(finger.error_mm) : missing);
+    difference.className = finger?.within_tolerance === true ? 'pass' : finger?.within_tolerance === false ? 'miss' : 'muted';
+    $('finger-results').append(row);
+  }
+  setText($('measurement-caption'), hasInductorOnly
+    ? 'The inductor column includes readings without a camera comparison.'
+    : 'Difference is inductor minus iPhone.');
+  renderTransmitterCoordinates();
+}
+
+function renderTransmitterCoordinates() {
+  const coordinates = new Map(frameRanges().map(range => [Number(range.port), range.transmitter_xyz_mm]));
+  const rows = $('transmitter-coordinate-rows');
+  rows.replaceChildren();
+  for (const port of reportPorts(report)) {
+    const xyz = coordinates.get(port);
+    if (!Array.isArray(xyz) || xyz.length !== 3 || !xyz.every(Number.isFinite)) continue;
+    const row = document.createElement('tr');
+    cell(row, fingers[port - 1], 'th');
+    for (const value of xyz) cell(row, value.toFixed(2));
+    rows.append(row);
+  }
+  $('transmitter-coordinates').hidden = !rows.children.length;
+}
+
+async function post(path, payload = {}, signal, keepalive = false) {
+  const response = await fetch(`/pose-accuracy/${path}`, {
+    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload), cache:'no-store', signal, keepalive,
+  });
+  if (!response.ok) {
+    const error = await response.json().catch(() => null);
+    throw new Error(error?.message || `The request failed (${response.status}).`);
+  }
+  const data = await response.json();
+  if (data.ok === false) throw new Error(data.message || 'The request could not be completed.');
+  return data;
+}
+
+function recordingOptions() {
+  const profile = selectedSetup();
+  const payload = {hand:profile.hand, profile_id:profile.id};
+  const poses = $('poses').value;
+  if (poses !== knownPoses) payload.poses = poses.split('\n').map(line => line.trim()).filter(Boolean);
+  return payload;
+}
+
+async function action(path) {
+  if (pending || (path === 'start' && !canStart()) || (path === 'stop' && !recordingStates.has(current.run.state))) return;
+  pending = true;
+  revision++;
+  notice = '';
+  const payload = path === 'start' ? recordingOptions() : {};
+  renderState();
+  try {
+    await post(path, payload, AbortSignal.timeout(4500));
+    const state = {start:'connecting', retry:'processing', stop:'saving'}[path];
+    current.run = {...current.run, state, message:'', notice:''};
+    if (path === 'retry') followNewRecording();
+  } catch (error) {
+    notice = error.message;
+  } finally {
+    pending = false;
+    revision++;
+    renderState();
+  }
+}
+
+async function poll() {
+  const version = revision;
+  try {
+    const displayedRun = selectedRun ? current.run.run_id : reportRun;
+    const query = displayedRun ? {report_run:displayedRun} : {};
+    if (pageActive && !document.hidden) {
+      query.preview_profile = previewAvailable(current.camera) ? previewProfile() : null;
+      if (!pending && !active()) query.phone_control = canUseSetup() ? recordingOptions() : null;
+    }
+    const state = await post('state', query, AbortSignal.timeout(3500));
+    if (version === revision) {
+      const run = state.run || {state:'idle'};
+      const newRun = run.run_id && run.run_id !== current.run.run_id && (stateLoaded || busyStates.has(run.state));
+      current = {camera:state.camera || {}, glove:state.glove || {}, run, phoneControl:state.phone_control || {},
+        previewProfile:query.preview_profile};
+      setTrackingProfiles(state.profiles);
+      stateLoaded = true;
+      transportError = '';
+      if (newRun) {
+        notice = '';
+        followNewRecording();
+      }
+      renderState();
+      renderRuns(state.runs);
+      if (newRun && active() && !document.hidden) $('camera-frame').scrollIntoView({block:'nearest'});
+      if (!selectedRun && !historyRequest && state.report?.summary && reportRun !== current.run.run_id) {
+        tally(state.report, current.run.run_id);
+      } else if (!selectedRun && !historyRequest && !reportRun && !active() && $('history').options.length > 1) {
+        $('history').value = $('history').options[1].value;
+        void chooseRun();
+      }
+    }
+  } catch {
+    if (version === revision) {
+      transportError = 'The connection paused. Retrying…';
+      renderState();
+    }
+  } finally {
+    const slow = document.hidden || ['done', 'processing'].includes(current.run.state);
+    setTimeout(poll, slow ? 750 : 200);
+  }
+}
+
+$('setup-profile').addEventListener('change', event => {
+  rememberSetup(event.target.value);
+  disarmSetupPhone();
+  renderState();
+});
+$('setup-new').addEventListener('click', () => {
+  $('setup-name').value = '';
+  if (selectedSetup()) $('hand').value = selectedSetup().hand;
+  for (const input of setupReceiverInputs) input.checked = true;
+  beginTrackingSetup();
+});
+$('setup-capture').addEventListener('click', captureTrackingSetup);
+$('setup-retake').addEventListener('click', () => beginTrackingSetup());
+$('setup-cancel').addEventListener('click', () => beginTrackingSetup(''));
+$('setup-cancel-framing').addEventListener('click', () => beginTrackingSetup(''));
+$('setup-retry').addEventListener('click', saveTrackingSetup);
+$('setup-overview').addEventListener('click', () => {
+  if (!setupDraft || setupPending) return;
+  setupDraft.zoom = setupDraft.cursor = null;
+  renderState();
+  paintSetupPhoto();
+  $('setup-photo').focus({preventScroll:true});
+});
+$('setup-photo').addEventListener('click', event => {
+  if (!markingSetup() || event.detail > 1) return;
+  pickSetupPoint(setupPhotoPoint(event));
+});
+$('setup-photo').addEventListener('pointermove', event => {
+  if (!markingSetup() || setupPending || event.pointerType === 'touch') return;
+  setupDraft.cursor = setupPhotoPoint(event);
+  paintSetupPhoto();
+});
+$('setup-photo').addEventListener('pointerleave', () => {
+  if (!markingSetup()) return;
+  setupDraft.cursor = null;
+  paintSetupPhoto();
+});
+$('setup-photo').addEventListener('keydown', event => {
+  if (!markingSetup() || setupPending) return;
+  const delta = {ArrowLeft:[-1,0], ArrowRight:[1,0], ArrowUp:[0,-1], ArrowDown:[0,1]}[event.key];
+  if (!delta && event.key !== 'Enter') return;
+  event.preventDefault();
+  const draft = setupDraft;
+  const currentPoint = draft.cursor || draft.zoom || [.5, .5];
+  if (!delta) {
+    pickSetupPoint(currentPoint);
+    return;
+  }
+  const rect = $('setup-photo').getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  const {source} = setupView(draft, rect.width, rect.height);
+  const pixels = [draft.photo.naturalWidth - 1, draft.photo.naturalHeight - 1];
+  const step = event.shiftKey ? 8 : 1;
+  draft.cursor = delta.map((direction, axis) => {
+    const low = axis === 0 ? source.x : source.y;
+    const size = axis === 0 ? source.w : source.h;
+    const limit = pixels[axis];
+    return Math.max(0, Math.min(1, Math.max(low, Math.min(low + size, currentPoint[axis] * limit + direction * step)) / limit));
+  });
+  paintSetupPhoto();
+});
+$('preview').addEventListener('load', renderFramingGuide);
+if (typeof ResizeObserver === 'function') {
+  new ResizeObserver(() => {
+    paintSetupPhoto();
+    renderFramingGuide();
+  }).observe($('camera-frame'));
+}
+$('start').addEventListener('click', () => action('start'));
+document.addEventListener('visibilitychange', renderState);
+window.addEventListener('pagehide', () => {
+  pageActive = false;
+  current.phoneControl = {};
+  revision++;
+  void post('state', {phone_control:null}, undefined, true).catch(() => {});
+});
+window.addEventListener('pageshow', () => {
+  pageActive = true;
+  renderState();
+});
+$('stop').addEventListener('click', () => action('stop'));
+$('retry').addEventListener('click', () => action('retry'));
+$('history').addEventListener('change', chooseRun);
+$('pose-filter').addEventListener('change', () => selectPose());
+$('review-tolerance').addEventListener('input', setReviewTolerance);
+$('review-tolerance').addEventListener('change', setReviewTolerance);
+$('previous').addEventListener('click', () => { frameIndex--; drawFrame(); });
+$('next').addEventListener('click', () => { frameIndex++; drawFrame(); });
+$('frame-index').addEventListener('input', event => { frameIndex = Number(event.target.value); drawFrame(); });
+$('review-image').addEventListener('load', drawReview);
+$('review-image').addEventListener('error', () => {
+  if (reviewFrame) reviewPlaceholder('The recorded image could not be displayed.');
+});
+if (typeof ResizeObserver === 'function') new ResizeObserver(drawReview).observe($('review-image-wrap'));
+$('camera-marks').addEventListener('change', drawReview);
+$('camera-estimates').addEventListener('change', drawReview);
+$('inductor-marks').addEventListener('change', drawReview);
+$('review-range').addEventListener('change', () => {
+  rangePreference = $('review-range').value;
+  drawReview();
+});
+$('review-grid').addEventListener('change', () => {
+  gridPreference = $('review-grid').value;
+  drawReview();
+});
+$('timeline').addEventListener('click', event => {
+  const bounds = $('timeline').getBoundingClientRect();
+  if (bounds.width > 0) {
+    frameIndex = Math.floor((event.clientX - bounds.left) / bounds.width * visibleFrames.length);
+    drawFrame();
+  }
+});
+renderState();
+void poll();
+</script>
+</body>
+</html>

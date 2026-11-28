@@ -3,6 +3,8 @@ __pycache__/
 .DS_Store
 .env
 .env.*
+.venv/
+xcuserdata/
 build/
 flash-records/
 backups/

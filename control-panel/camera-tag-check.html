@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EGO-CAM tag check</title>
+<style>
+  :root {
+    color-scheme: light;
+    font: 16px/1.5 system-ui, sans-serif;
+    color: #182e2a;
+    background: #f0f4f0;
+    --muted: #4b6259;
+    --line: #d6e1d9;
+    --accent: #1b594a;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; }
+  main { max-width: 66rem; margin: auto; padding: clamp(1.25rem, 5vw, 3.5rem); }
+  h1 { margin: 0 0 .5rem; font-size: clamp(1.9rem, 5vw, 2.8rem); line-height: 1.12; }
+  p { margin: 0; }
+  header p { max-width: 52ch; color: var(--muted); }
+  section { margin-top: 1.5rem; padding: clamp(1rem, 3vw, 1.5rem); background: white; border: 1px solid var(--line); border-radius: 1rem; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem 1rem; }
+  button { background: var(--accent); color: white; border: 1px solid var(--accent); border-radius: .55rem; min-height: 2.75rem; padding: .55rem .95rem; font: inherit; font-weight: 650; cursor: pointer; }
+  button[data-active="true"] { background: white; color: var(--accent); }
+  button:focus-visible { outline: 3px solid #1969a4; outline-offset: 3px; }
+  #camera-state { color: var(--muted); }
+  figure { margin: 1.15rem 0 0; }
+  .lens-labels { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; text-align: center; border-radius: .65rem .65rem 0 0; overflow: hidden; }
+  .lens-labels span { padding: .4rem; color: white; background: #284a41; font-size: .875rem; }
+  .preview { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 5; background: #162e28; color: #e0ede4; border-radius: 0 0 .65rem .65rem; overflow: hidden; }
+  .preview p { padding: .75rem; text-align: center; font-size: .925rem; }
+  .preview img { display: block; width: 100%; height: auto; }
+  .framing-guides { position: absolute; inset: 0; display: grid; grid-template-columns: 1fr 1fr; place-items: center; pointer-events: none; }
+  .framing-guides span { width: 62%; height: 66%; border: 1px dashed #f2faf5; border-radius: .2rem; filter: drop-shadow(0 1px 1px #142c25); }
+  figcaption { margin-top: .5rem; color: var(--muted); font-size: .875rem; }
+  dl { margin: .75rem 0 0; }
+  dl > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: baseline; gap: .5rem; padding: .75rem 0; border-bottom: 1px solid var(--line); }
+  dt { font-weight: 650; }
+  dd { margin: 0; justify-self: end; text-align: right; color: var(--muted); font-size: .925rem; }
+  [data-level="good"] { color: #13613b; font-weight: 650; }
+  dd[data-level="partial"] { color: #784e12; font-weight: 650; }
+  #coverage { margin-top: 1rem; font-weight: 650; }
+  .scope { margin-top: .8rem; font-size: .875rem; color: var(--muted); }
+</style>
+<main>
+  <header>
+    <h1>EGO-CAM tag check</h1>
+    <p>Open your hand and point the camera at the transmitter and all five fingertip tags from about 25 cm away.</p>
+  </header>
+
+  <section aria-label="Stereo preview">
+    <div class="controls">
+      <button id="toggle" type="button">Start preview</button>
+      <p id="camera-state" role="status">Preview is off.</p>
+    </div>
+
+    <figure aria-label="Stereo camera images">
+      <div class="lens-labels" aria-hidden="true"><span>Left lens</span><span>Right lens</span></div>
+      <div class="preview">
+        <p id="placeholder">The two camera views will appear here.</p>
+        <img id="preview" alt="Live camera feed, left lens followed by right lens" hidden>
+        <div id="framing-guides" class="framing-guides" aria-hidden="true" hidden><span></span><span></span></div>
+      </div>
+      <figcaption id="framing-tip" hidden>Use the dashed guides to keep the tags near the center of both views.</figcaption>
+    </figure>
+
+    <p id="coverage" role="status" hidden></p>
+    <dl aria-label="Tag visibility">
+      <div><dt>PREMO reference</dt><dd id="premo">Waiting for preview</dd></div>
+      <div><dt>J1 fingertip</dt><dd id="j1">Waiting for preview</dd></div>
+      <div><dt>J2 fingertip</dt><dd id="j2">Waiting for preview</dd></div>
+      <div><dt>J3 fingertip</dt><dd id="j3">Waiting for preview</dd></div>
+      <div><dt>J4 fingertip</dt><dd id="j4">Waiting for preview</dd></div>
+      <div><dt>J5 fingertip</dt><dd id="j5">Waiting for preview</dd></div>
+    </dl>
+    <p class="scope">This check shows tag visibility. For a stereo reading, both lenses need to see the same tag.</p>
+  </section>
+</main>
+<script>
+  const toggle = document.getElementById('toggle');
+  const cameraState = document.getElementById('camera-state');
+  const preview = document.getElementById('preview');
+  const placeholder = document.getElementById('placeholder');
+  const framingGuides = document.getElementById('framing-guides');
+  const framingTip = document.getElementById('framing-tip');
+  const coverage = document.getElementById('coverage');
+  const rows = [
+    { element: document.getElementById('premo'), ids: [0] },
+    { element: document.getElementById('j1'), ids: [1, 11] },
+    { element: document.getElementById('j2'), ids: [2, 12] },
+    { element: document.getElementById('j3'), ids: [3, 13] },
+    { element: document.getElementById('j4'), ids: [4, 14] },
+    { element: document.getElementById('j5'), ids: [5, 6, 15] },
+  ];
+  let active = null;
+
+  function setText(element, value) {
+    if (element.textContent !== value) element.textContent = value;
+  }
+
+  function showPreview(source) {
+    preview.hidden = !source;
+    placeholder.hidden = !!source;
+    framingGuides.hidden = !source;
+    framingTip.hidden = !source;
+    if (source) preview.src = source;
+    else preview.removeAttribute('src');
+  }
+
+  function rowVisibility(ids, left, right) {
+    const common = ids.find(id => left.includes(id) && right.includes(id));
+    if (common !== undefined) return [`Both lenses · ID ${common}`, 'good'];
+    const seenLeft = ids.some(id => left.includes(id));
+    const seenRight = ids.some(id => right.includes(id));
+    if (seenLeft && seenRight) return ['Different IDs in each lens', 'partial'];
+    if (seenLeft) return ['Left lens only', 'partial'];
+    if (seenRight) return ['Right lens only', 'partial'];
+    return ['Out of view', ''];
+  }
+
+  function showFrame(frame) {
+    setText(cameraState, frame.message);
+    const source = frame.state === 'live' && /^data:image\/jpeg;base64,/.test(frame.preview) ? frame.preview : null;
+    showPreview(source);
+    let stereoMatches = 0;
+    for (const { element, ids } of rows) {
+      const [label, level] = source ? rowVisibility(ids, frame.left, frame.right) : ['Waiting for preview', ''];
+      setText(element, label);
+      if (element.dataset.level !== level) element.dataset.level = level;
+      if (level === 'good') stereoMatches += 1;
+    }
+    const allMatched = stereoMatches === rows.length;
+    coverage.hidden = !source;
+    setText(coverage, allMatched ? 'All six targets visible in both lenses.' : `${stereoMatches} of ${rows.length} targets visible in both lenses.`);
+    if (allMatched) coverage.dataset.level = 'good';
+    else delete coverage.dataset.level;
+  }
+
+  async function poll(session) {
+    try {
+      const response = await fetch('/frame', { method: 'POST', signal: session.controller.signal });
+      if (!response.ok) throw new Error('Preview request failed');
+      const frame = await response.json();
+      if (active === session) showFrame(frame);
+    } catch {
+      if (active === session) {
+        showFrame({ message: 'Preview connection lost. Trying again…' });
+      }
+    }
+    if (active === session) session.timer = setTimeout(() => poll(session), 350);
+  }
+
+  function stopPreview() {
+    if (!active) return;
+    const session = active;
+    active = null;
+    session.controller.abort();
+    clearTimeout(session.timer);
+    delete toggle.dataset.active;
+    setText(toggle, 'Start preview');
+    showFrame({ message: 'Preview is off.' });
+  }
+
+  toggle.addEventListener('click', () => {
+    if (active) return stopPreview();
+    active = { controller: new AbortController(), timer: null };
+    toggle.dataset.active = 'true';
+    setText(toggle, 'Stop preview');
+    showFrame({ message: 'Connecting to EGO-CAM…' });
+    poll(active);
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopPreview();
+  });
+  window.addEventListener('pagehide', stopPreview);
+</script>
+</html>
